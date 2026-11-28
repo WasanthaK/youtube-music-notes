@@ -21,6 +21,7 @@ ROOT_FILES=(
   popup.js
   popup.css
   result.html
+  tab-layout.js
   result.js
   result.css
   original-audio.js

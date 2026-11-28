@@ -19,6 +19,7 @@ ROOT_FILES=(
   offscreen.html
   popup.html
   popup.js
+  popup-progress.js
   popup.css
   result.html
   tab-layout.js

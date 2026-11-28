@@ -53,6 +53,10 @@ jobs:
         working-directory: extension
         run: node scripts/test-pipeline-purity.mjs
 
+      - name: Test popup progress
+        working-directory: extension
+        run: node scripts/test-popup-progress.mjs
+
       - name: Test TAB layout
         working-directory: extension
         run: node scripts/test-tab-layout.mjs

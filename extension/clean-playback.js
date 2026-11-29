@@ -1,8 +1,20 @@
 const CLEAN_DB_NAME = 'youtube-music-notes-extension';
 const CLEAN_STORE_NAME = 'analysis';
 
-let cleanAudioContext = null;
-let cleanSources = [];
+// Test voices for the transport (UX-04, docs/UX_SPEC.md §3.6 / §4.2). The transport in
+// result.js owns the AudioContext, the clock and stopping; these renderers only schedule nodes.
+let cleanCachedResult = null; // for the Guitar Ear coverage figure in the status line
+const cleanDerived = new WeakMap(); // notes array -> { lead, violinLead, strokes } (re-schedules reuse them)
+
+function cleanDerivedFor(notes) {
+  let d = cleanDerived.get(notes);
+  if (!d) { d = {}; cleanDerived.set(notes, d); }
+  return d;
+}
+
+function cleanValidNotes(notes) {
+  return (notes || []).filter(note => Number.isFinite(Number(note.start)) && Number.isFinite(Number(note.midi)));
+}
 
 function cleanOpenDb() {
   return new Promise((resolve, reject) => {
@@ -33,19 +45,6 @@ function cleanMidiToFrequency(midi) {
 function setCleanStatus(message) {
   const status = document.querySelector('#cleanPlaybackStatus');
   if (status) status.textContent = message;
-}
-
-function stopCleanPlayback() {
-  for (const source of cleanSources) {
-    try { source.stop(); } catch {}
-  }
-  cleanSources = [];
-  if (cleanAudioContext) {
-    const ctx = cleanAudioContext;
-    cleanAudioContext = null;
-    void ctx.close();
-  }
-  setCleanStatus('Clean diagnostic playback stopped.');
 }
 
 function clusterNotes(notes, tolerance = 0.075) {
@@ -151,7 +150,7 @@ function activeCoverageSeconds(result, seconds) {
   return Math.min(seconds, covered);
 }
 
-function createOutputChain(ctx, mode) {
+function createOutputChain(ctx, mode, destination = ctx.destination) {
   const compressor = ctx.createDynamicsCompressor();
   compressor.threshold.setValueAtTime(-20, ctx.currentTime);
   compressor.knee.setValueAtTime(20, ctx.currentTime);
@@ -162,46 +161,38 @@ function createOutputChain(ctx, mode) {
   const master = ctx.createGain();
   master.gain.setValueAtTime(mode === 'all' ? 0.82 : 1.02, ctx.currentTime);
   master.connect(compressor);
-  compressor.connect(ctx.destination);
+  compressor.connect(destination);
   return master;
 }
 
-async function playClean(mode = 'all', seconds = 90) {
-  stopCleanPlayback();
-
-  // Unlock audio immediately from the user gesture before any async IndexedDB work.
-  cleanAudioContext = new AudioContext();
-  const ctx = cleanAudioContext;
-  try {
-    await ctx.resume();
-  } catch (error) {
-    setCleanStatus(`Could not start clean audio: ${error?.message || error}`);
-    return;
+/**
+ * Clean / lead / bridged voice: render(ctx, destination, notes, fromSec, toSec, rate, ctxStartTime).
+ * Replaces the old clean / lead / bridged buttons. The synthesis is unchanged, only the start times (and the
+ * envelope lengths, so notes do not overlap at slow speeds) follow the transport clock.
+ */
+function renderClean(mode, ctx, destination, allNotes, fromSec, toSec, rate, ctxStartTime) {
+  let notes = cleanValidNotes(allNotes);
+  if (mode === 'lead' || mode === 'bridged') {
+    const derived = cleanDerivedFor(allNotes);
+    if (!derived.lead) derived.lead = extractLeadLine(notes);
+    notes = derived.lead;
+  }
+  const seconds = toSec;
+  const sources = [];
+  if (!notes.some(note => Number(note.start) >= fromSec && Number(note.start) < seconds)) {
+    setCleanStatus(`No ${mode === 'all' ? 'detected' : 'lead-line'} notes between ${fromSec.toFixed(1)} and ${seconds.toFixed(1)} s.`);
+    return sources;
   }
 
-  setCleanStatus('Loading saved transcription…');
-  const result = await cleanLoadResult();
-  if (!result?.notes?.length) {
-    setCleanStatus('No saved detected notes were found.');
-    stopCleanPlayback();
-    return;
-  }
-
-  let notes = result.notes.filter(note => Number.isFinite(Number(note.start)) && Number.isFinite(Number(note.midi)));
-  if (mode === 'lead' || mode === 'bridged') notes = extractLeadLine(notes);
-  notes = notes.filter(note => Number(note.start) < seconds);
-  if (!notes.length) {
-    setCleanStatus(`No ${mode === 'all' ? 'detected' : 'lead-line'} notes in the first ${seconds} seconds.`);
-    stopCleanPlayback();
-    return;
-  }
-
-  const master = createOutputChain(ctx, mode);
-  const startAt = ctx.currentTime + 0.08;
+  const master = createOutputChain(ctx, mode, destination);
+  const now = ctx.currentTime;
 
   for (let i = 0; i < notes.length; i += 1) {
     const note = notes[i];
-    const when = startAt + Number(note.start);
+    if (Number(note.start) < fromSec || Number(note.start) >= seconds) continue;
+    const scheduled = ctxStartTime + (Number(note.start) - fromSec) / rate;
+    if (scheduled < now - 0.03) continue;
+    const when = Math.max(scheduled, now);
     const nextStart = i + 1 < notes.length ? Number(notes[i + 1].start) : seconds;
     const detectedDuration = Math.max(0.04, Number(note.end || 0) - Number(note.start || 0));
 
@@ -216,6 +207,7 @@ async function playClean(mode = 'all', seconds = 90) {
       const maxDryDuration = musicalRole === 'lead' ? 0.72 : musicalRole === 'double-stop' ? 0.46 : 0.34;
       legatoDuration = Math.max(0.12, Math.min(maxDryDuration, detectedDuration));
     }
+    legatoDuration /= rate; // source seconds -> ctx seconds
 
     const osc = ctx.createOscillator();
     osc.type = mode === 'all' ? 'triangle' : 'sine';
@@ -240,25 +232,23 @@ async function playClean(mode = 'all', seconds = 90) {
     gain.connect(master);
     osc.start(when);
     osc.stop(when + legatoDuration + 0.02);
-    cleanSources.push(osc);
+    trackVoiceSource(sources, osc, when);
   }
 
   const stats = gapStats(notes, seconds);
-  const coverage = activeCoverageSeconds(result, seconds);
+  const coverage = activeCoverageSeconds(cleanCachedResult, seconds);
   const modeLabel = mode === 'bridged' ? 'bridged lead' : mode === 'lead' ? 'lead line' : 'clean detected notes';
   setCleanStatus(
-    `Playing ${modeLabel}: ${notes.length} notes · longest onset gap ${stats.longestOnsetGap.toFixed(2)}s · ` +
-    `${stats.gapsOver075} gaps >0.75s · Guitar Ear active ${coverage.toFixed(1)}/${seconds}s.`
+    `Playing ${modeLabel}: ${stats.noteCount} notes · longest onset gap ${stats.longestOnsetGap.toFixed(2)}s · ` +
+    `${stats.gapsOver075} gaps >0.75s · Guitar Ear active ${coverage.toFixed(1)}/${Math.round(seconds)}s.`
   );
-
-  window.setTimeout(() => {
-    if (cleanAudioContext === ctx) stopCleanPlayback();
-  }, (seconds + 2.5) * 1000);
+  return sources;
 }
 
 async function showLocalGapSummary(seconds = 90) {
   try {
     const result = await cleanLoadResult();
+    cleanCachedResult = result;
     if (!result?.notes?.length) return;
     const valid = result.notes.filter(note => Number.isFinite(Number(note.start)) && Number.isFinite(Number(note.midi)));
     const lead = extractLeadLine(valid).filter(note => Number(note.start) < seconds);
@@ -273,49 +263,18 @@ async function showLocalGapSummary(seconds = 90) {
   }
 }
 
+// The seven test buttons became one "Transcription voice" select (temporary "Test playback"
+// panel in result.html; moves to Diagnostics in UX-05). The gap check text stays below it.
 window.addEventListener('DOMContentLoaded', () => {
-  const actions = document.querySelector('.playbackCard .playbackActions');
-  const statusRow = document.querySelector('.playbackCard .playbackStatusRow');
-  if (!actions || !statusRow) return;
-
-  const cleanButton = document.createElement('button');
-  cleanButton.id = 'playCleanTen';
-  cleanButton.textContent = '▶ Clean notes · 00:00–01:30';
-  cleanButton.addEventListener('click', () => void playClean('all', 90));
-
-  const leadButton = document.createElement('button');
-  leadButton.id = 'playLeadTen';
-  leadButton.textContent = '▶ Lead line · 00:00–01:30';
-  leadButton.addEventListener('click', () => void playClean('lead', 90));
-
-  const bridgedButton = document.createElement('button');
-  bridgedButton.id = 'playBridgedLeadTen';
-  bridgedButton.textContent = '▶ Bridged lead · 00:00–01:30';
-  bridgedButton.title = 'Diagnostic only: holds lead notes through missing spans up to 2.2 seconds.';
-  bridgedButton.addEventListener('click', () => void playClean('bridged', 90));
-
-  const stopButton = document.createElement('button');
-  stopButton.id = 'stopCleanPlayback';
-  stopButton.textContent = '■ Stop clean';
-  stopButton.addEventListener('click', stopCleanPlayback);
-
-  actions.append(cleanButton, leadButton, bridgedButton, stopButton);
-
-  const status = document.createElement('span');
-  status.id = 'cleanPlaybackStatus';
-  status.textContent = 'Reading local transcription gap diagnostics…';
-  statusRow.append(status);
   void showLocalGapSummary(90);
 });
 
-
 // v0.5.6 musical renderers. These do not alter transcription; they only render
 // the same saved notes in a more musical way for listening and evaluation.
-const MUSICAL_PLAYBACK_SECONDS = 90;
 const MUSICAL_RENDERER_VERSION = 'rhythm-guitar-render-v1';
 const VIOLIN_RENDERER_VERSION = 'violin-legato-render-v1';
 
-function musicalOutputChain(ctx, gainValue = 1.0) {
+function musicalOutputChain(ctx, gainValue = 1.0, destination = ctx.destination) {
   const compressor = ctx.createDynamicsCompressor();
   compressor.threshold.setValueAtTime(-20, ctx.currentTime);
   compressor.knee.setValueAtTime(22, ctx.currentTime);
@@ -326,7 +285,7 @@ function musicalOutputChain(ctx, gainValue = 1.0) {
   const master = ctx.createGain();
   master.gain.setValueAtTime(gainValue, ctx.currentTime);
   master.connect(compressor);
-  compressor.connect(ctx.destination);
+  compressor.connect(destination);
   return master;
 }
 
@@ -340,48 +299,41 @@ function rhythmStrokeClusters(notes) {
   }));
 }
 
-async function playRhythmGuitar(seconds = MUSICAL_PLAYBACK_SECONDS) {
-  stopCleanPlayback();
-  cleanAudioContext = new AudioContext();
-  const ctx = cleanAudioContext;
-  await ctx.resume();
-
-  const result = await cleanLoadResult();
-  if (!result?.notes?.length) {
-    setCleanStatus('No saved notes found for rhythm-guitar playback.');
-    stopCleanPlayback();
-    return;
-  }
-
-  const valid = result.notes.filter(note =>
-    Number.isFinite(Number(note.start)) && Number.isFinite(Number(note.midi)) && Number(note.start) < seconds
-  );
-  const strokes = rhythmStrokeClusters(valid);
-  if (!strokes.length) {
+/** Rhythm guitar voice (was the "Rhythm guitar" button). Strokes and strum direction come from the whole capture. */
+function renderRhythmGuitar(ctx, destination, allNotes, fromSec, toSec, rate, ctxStartTime) {
+  const seconds = toSec;
+  const derived = cleanDerivedFor(allNotes);
+  if (!derived.strokes) derived.strokes = rhythmStrokeClusters(cleanValidNotes(allNotes));
+  const strokes = derived.strokes;
+  const sources = [];
+  if (!strokes.some(stroke => stroke.anchor >= fromSec && stroke.anchor < seconds)) {
     setCleanStatus('No tempo-aligned strokes found.');
-    stopCleanPlayback();
-    return;
+    return sources;
   }
 
-  const master = musicalOutputChain(ctx, 1.08);
-  const startAt = ctx.currentTime + 0.08;
-  let direction = 1;
+  const master = musicalOutputChain(ctx, 1.08, destination);
+  const now = ctx.currentTime;
+  let count = 0;
 
   for (let s = 0; s < strokes.length; s += 1) {
     const stroke = strokes[s];
+    if (stroke.anchor < fromSec || stroke.anchor >= seconds) continue;
     const nextStroke = strokes[s + 1];
     const strokeWindow = Math.max(0.16, Math.min(0.72, (nextStroke?.anchor ?? seconds) - stroke.anchor));
+    const direction = s % 2 === 0 ? 1 : -1; // alternating strum, counted from the start of the capture
     const notes = direction > 0 ? stroke.notes : [...stroke.notes].reverse();
-    direction *= -1;
+    const strokeAt = ctxStartTime + (stroke.anchor - fromSec) / rate;
+    if (strokeAt < now - 0.03) continue;
+    count += 1;
 
     for (let i = 0; i < notes.length; i += 1) {
       const note = notes[i];
-      const when = startAt + stroke.anchor + i * 0.011;
+      const when = Math.max(now, strokeAt + (i * 0.011) / rate);
       const confidence = Math.max(0, Math.min(1, Number(note.confidence || 0.5)));
       const frequency = cleanMidiToFrequency(note.midi);
       const musicalRole = note.musicalRole || 'unknown';
       const roleMax = musicalRole === 'lead' ? 0.58 : musicalRole === 'double-stop' ? 0.44 : 0.34;
-      const duration = Math.max(0.12, Math.min(roleMax, strokeWindow * 0.72));
+      const duration = Math.max(0.12, Math.min(roleMax, strokeWindow * 0.72)) / rate;
 
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
@@ -404,42 +356,34 @@ async function playRhythmGuitar(seconds = MUSICAL_PLAYBACK_SECONDS) {
       gain.connect(master);
       osc.start(when);
       osc.stop(when + duration + 0.02);
-      cleanSources.push(osc);
+      trackVoiceSource(sources, osc, when);
     }
   }
 
   setCleanStatus(
-    'Playing rhythm guitar: ' + strokes.length + ' tempo-aligned strokes · alternating strum · 00:00–01:30.'
+    'Playing rhythm guitar: ' + count + ' tempo-aligned strokes · alternating strum · ' + fromSec.toFixed(1) + '–' + seconds.toFixed(1) + ' s.'
   );
-  window.setTimeout(() => {
-    if (cleanAudioContext === ctx) stopCleanPlayback();
-  }, (seconds + 2.5) * 1000);
+  return sources;
 }
 
-async function playViolinLegato(seconds = MUSICAL_PLAYBACK_SECONDS) {
-  stopCleanPlayback();
-  cleanAudioContext = new AudioContext();
-  const ctx = cleanAudioContext;
-  await ctx.resume();
-
-  const result = await cleanLoadResult();
-  if (!result?.notes?.length) {
-    setCleanStatus('No saved notes found for violin playback.');
-    stopCleanPlayback();
-    return;
+/** Violin legato voice (was the "Violin legato" button): one sawtooth with portamento and vibrato. */
+function renderViolinLegato(ctx, destination, allNotes, fromSec, toSec, rate, ctxStartTime) {
+  const seconds = toSec;
+  const derived = cleanDerivedFor(allNotes);
+  if (!derived.violinLead) {
+    const valid = cleanValidNotes(allNotes);
+    const roleLeadNotes = valid.filter(note => note.musicalRole === 'lead' || note.musicalRole === 'double-stop');
+    derived.violinLead = extractLeadLine(roleLeadNotes.length ? roleLeadNotes : valid);
   }
-
-  const roleLeadNotes = result.notes.filter(note => note.musicalRole === 'lead' || note.musicalRole === 'double-stop');
-  const lead = extractLeadLine(roleLeadNotes.length ? roleLeadNotes : result.notes)
-    .filter(note => Number.isFinite(Number(note.start)) && Number.isFinite(Number(note.midi)) && Number(note.start) < seconds);
+  const lead = derived.violinLead.filter(note => Number(note.start) >= fromSec && Number(note.start) < seconds);
   if (!lead.length) {
     setCleanStatus('No lead line found for violin playback.');
-    stopCleanPlayback();
-    return;
+    return [];
   }
 
-  const master = musicalOutputChain(ctx, 1.04);
-  const startAt = ctx.currentTime + 0.08;
+  const master = musicalOutputChain(ctx, 1.04, destination);
+  const startAt = Math.max(ctx.currentTime, ctxStartTime);
+  const at = sourceSeconds => ctxStartTime + (sourceSeconds - fromSec) / rate; // source time -> ctx time
 
   const osc = ctx.createOscillator();
   osc.type = 'sawtooth';
@@ -467,7 +411,7 @@ async function playViolinLegato(seconds = MUSICAL_PLAYBACK_SECONDS) {
 
   for (let i = 0; i < lead.length; i += 1) {
     const note = lead[i];
-    const noteStart = startAt + Number(note.start);
+    const noteStart = Math.max(startAt, at(Number(note.start)));
     const nextStartSeconds = i + 1 < lead.length ? Number(lead[i + 1].start) : seconds;
     const gapToNext = Math.max(0, nextStartSeconds - Number(note.start));
     const frequency = cleanMidiToFrequency(note.midi);
@@ -477,58 +421,59 @@ async function playViolinLegato(seconds = MUSICAL_PLAYBACK_SECONDS) {
     if (i === 0 || gapToNext > 1.1) {
       osc.frequency.setValueAtTime(frequency, noteStart);
     } else {
-      osc.frequency.setValueAtTime(previousFrequency, Math.max(startAt, noteStart - 0.035));
-      osc.frequency.exponentialRampToValueAtTime(frequency, noteStart + 0.035);
+      osc.frequency.setValueAtTime(previousFrequency, Math.max(startAt, noteStart - 0.035 / rate));
+      osc.frequency.exponentialRampToValueAtTime(frequency, noteStart + 0.035 / rate);
     }
     previousFrequency = frequency;
 
     gain.gain.cancelScheduledValues(noteStart);
     const current = Math.max(0.0001, gain.gain.value || 0.0001);
     gain.gain.setValueAtTime(current, noteStart);
-    gain.gain.linearRampToValueAtTime(level, noteStart + 0.045);
+    gain.gain.linearRampToValueAtTime(level, noteStart + 0.045 / rate);
 
     const sustainUntil = Math.max(
-      noteStart + 0.18,
-      startAt + Math.min(nextStartSeconds - 0.025, Number(note.start) + 1.6),
+      noteStart + 0.18 / rate,
+      at(Math.min(nextStartSeconds - 0.025, Number(note.start) + 1.6)),
     );
     gain.gain.setValueAtTime(Math.max(0.045, level * 0.82), sustainUntil);
 
     if (gapToNext > 0.85 || i === lead.length - 1) {
-      const fadeEnd = Math.min(startAt + seconds, sustainUntil + 0.20);
-      gain.gain.exponentialRampToValueAtTime(0.0001, fadeEnd);
+      const fadeEnd = Math.min(at(seconds), sustainUntil + 0.20 / rate);
+      gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(fadeEnd, sustainUntil + 0.01));
     }
   }
 
   osc.start(startAt);
   vibrato.start(startAt);
-  const stopAt = startAt + seconds + 0.25;
+  const stopAt = at(seconds) + 0.25;
   osc.stop(stopAt);
   vibrato.stop(stopAt);
-  cleanSources.push(osc, vibrato);
+  const sources = [];
+  trackVoiceSource(sources, osc, startAt);
+  trackVoiceSource(sources, vibrato, startAt);
 
   setCleanStatus(
-    'Playing violin-style legato: ' + lead.length + ' lead notes · sustained phrasing + vibrato · 00:00–01:30.'
+    'Playing violin-style legato: ' + lead.length + ' lead notes · sustained phrasing + vibrato · ' + fromSec.toFixed(1) + '–' + seconds.toFixed(1) + ' s.'
   );
-  window.setTimeout(() => {
-    if (cleanAudioContext === ctx) stopCleanPlayback();
-  }, (seconds + 2.5) * 1000);
+  return sources;
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  const actions = document.querySelector('.playbackCard .playbackActions');
-  if (!actions) return;
-
-  const rhythmButton = document.createElement('button');
-  rhythmButton.id = 'playRhythmGuitar';
-  rhythmButton.textContent = '▶ Rhythm guitar · 00:00–01:30';
-  rhythmButton.title = 'Same transcription rendered as tempo-aligned alternating guitar strums.';
-  rhythmButton.addEventListener('click', () => void playRhythmGuitar(90));
-
-  const violinButton = document.createElement('button');
-  violinButton.id = 'playViolinLegato';
-  violinButton.textContent = '▶ Violin legato · 00:00–01:30';
-  violinButton.title = 'Same transcription lead line rendered with sustained notes, portamento and vibrato.';
-  violinButton.addEventListener('click', () => void playViolinLegato(90));
-
-  actions.append(rhythmButton, violinButton);
+// §4.2 "Transcription voice" options after the default Guitar voice (registered by result.js).
+// Whole-window voices (chunked: false) render [from, loop end or capture end) in one call.
+registerTranscriptionVoice({ id: 'clean', label: 'Clean notes', chunked: false, render: (...args) => renderClean('all', ...args) });
+registerTranscriptionVoice({ id: 'lead', label: 'Lead line', chunked: false, render: (...args) => renderClean('lead', ...args) });
+registerTranscriptionVoice({
+  id: 'bridged', label: 'Bridged lead', chunked: false,
+  title: 'Diagnostic only: holds lead notes through missing spans up to 2.2 seconds.',
+  render: (...args) => renderClean('bridged', ...args),
+});
+registerTranscriptionVoice({
+  id: 'rhythm', label: 'Rhythm guitar', chunked: false, version: MUSICAL_RENDERER_VERSION,
+  title: 'Same transcription rendered as tempo-aligned alternating guitar strums.',
+  render: (...args) => renderRhythmGuitar(...args),
+});
+registerTranscriptionVoice({
+  id: 'violin', label: 'Violin legato', chunked: false, continuous: true, version: VIOLIN_RENDERER_VERSION,
+  title: 'Same transcription lead line rendered with sustained notes, portamento and vibrato.',
+  render: (...args) => renderViolinLegato(...args),
 });

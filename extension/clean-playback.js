@@ -1,6 +1,3 @@
-const CLEAN_DB_NAME = 'youtube-music-notes-extension';
-const CLEAN_STORE_NAME = 'analysis';
-
 // Test voices for the transport (UX-04, docs/UX_SPEC.md §3.6 / §4.2). The transport in
 // result.js owns the AudioContext, the clock and stopping; these renderers only schedule nodes.
 let cleanCachedResult = null; // for the Guitar Ear coverage figure in the status line
@@ -16,26 +13,9 @@ function cleanValidNotes(notes) {
   return (notes || []).filter(note => Number.isFinite(Number(note.start)) && Number.isFinite(Number(note.midi)));
 }
 
-function cleanOpenDb() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(CLEAN_DB_NAME, 1);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function cleanLoadResult() {
-  const db = await cleanOpenDb();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(CLEAN_STORE_NAME, 'readonly');
-      const req = tx.objectStore(CLEAN_STORE_NAME).get('latest');
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
-  } finally {
-    db.close();
-  }
+// The result is loaded once by result.js (UX-05, docs/UX_SPEC.md §8); this is the shared copy.
+function cleanLoadResult() {
+  return window.loadSharedResult();
 }
 
 function cleanMidiToFrequency(midi) {
@@ -263,8 +243,8 @@ async function showLocalGapSummary(seconds = 90) {
   }
 }
 
-// The seven test buttons became one "Transcription voice" select (temporary "Test playback"
-// panel in result.html; moves to Diagnostics in UX-05). The gap check text stays below it.
+// The seven test buttons became one "Transcription voice" select (Diagnostics → Test playback,
+// result.html). The gap check text stays below it.
 window.addEventListener('DOMContentLoaded', () => {
   void showLocalGapSummary(90);
 });

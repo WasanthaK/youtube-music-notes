@@ -12,10 +12,6 @@
       <h1 id="title">Music Note Chart</h1>
       <p id="meta" class="meta"></p>
     </div>
-    <div class="actions">
-      <button id="downloadMidi">Download MIDI</button>
-      <button id="downloadJson">Download JSON</button>
-    </div>
   </header>
 
   <!-- §1 row 3 / §3: right after the header in the DOM (first in focus order after the header);
@@ -54,36 +50,6 @@
   <main>
     <p id="notice" class="notice" hidden></p>
 
-    <!-- Temporary home of the transport's test voices (UX-04). UX-05 moves this into
-         <details id="diagnostics"> as part 2 "Test playback" (docs/UX_SPEC.md §4), and the
-         captured-sample download into part 5 "Downloads". -->
-    <details class="card testPlayback" id="testPlayback">
-      <summary>Test playback <span class="summaryHint">transcription voice, gap check, captured sample</span></summary>
-      <div class="testPlaybackBody">
-        <label class="voiceField" for="transcriptionVoice">Transcription voice
-          <select id="transcriptionVoice"><option value="guitar">Guitar</option></select>
-        </label>
-        <p class="helper">Changes what the transport's Transcription source plays. Resets to Guitar on reload.</p>
-        <p id="cleanPlaybackStatus" class="testPlaybackStatus">Reading local transcription gap diagnostics…</p>
-        <div class="testPlaybackDownload">
-          <button id="downloadOriginalAudio" type="button">Download captured sample</button>
-          <span id="originalAudioMeta" class="helper"></span>
-        </div>
-      </div>
-    </details>
-
-    <section class="card criticCard">
-      <div class="criticHeader">
-        <div>
-          <h2>AI transcription critic</h2>
-          <p class="helper">Checks whether the detected symbolic notes look like a plausible guitar performance. It does not hear the original recording.</p>
-        </div>
-        <button id="runCritic" class="primary">Analyze with AI</button>
-      </div>
-      <p id="criticStatus" class="criticStatus">Run this after listening to the transcription.</p>
-      <div id="criticOutput"></div>
-    </section>
-
     <section class="card tabCard" id="tabCard" aria-labelledby="tabTitle">
       <h2 id="tabTitle">TAB</h2>
       <p id="tabLegend" class="tabLegend" hidden></p>
@@ -92,15 +58,58 @@
       <div id="tabTooltip" class="tabTooltip" role="tooltip" hidden></div>
     </section>
 
-    <section class="card">
-      <h2>Detected notes</h2>
-      <div class="tableWrap">
-        <table>
-          <thead><tr><th>Time</th><th>Note</th><th>Duration</th><th>Confidence</th><th id="extraHead">Position</th></tr></thead>
-          <tbody id="notesBody"></tbody>
-        </table>
+    <!-- §4 Diagnostics: closed by default, open/closed state is not saved. Parts in spec order. -->
+    <details class="card diagnostics" id="diagnostics">
+      <summary>Diagnostics <span class="summaryHint">engine, test playback, AI critic, notes table, downloads</span></summary>
+      <div class="diagnosticsBody">
+        <section class="diagPart" id="diagRunSummary" aria-labelledby="diagRunSummaryTitle">
+          <h3 id="diagRunSummaryTitle">Run summary</h3>
+          <dl id="runSummary" class="runSummary"><div><dt>Result</dt><dd>Loading result…</dd></div></dl>
+        </section>
+
+        <section class="diagPart" id="diagTestPlayback" aria-labelledby="diagTestPlaybackTitle">
+          <h3 id="diagTestPlaybackTitle">Test playback</h3>
+          <label class="voiceField" for="transcriptionVoice">Transcription voice
+            <select id="transcriptionVoice"><option value="guitar">Guitar</option></select>
+          </label>
+          <p class="helper">Changes what the transport's Transcription source plays. Resets to Guitar on reload.</p>
+          <p id="cleanPlaybackStatus" class="testPlaybackStatus">Reading local transcription gap diagnostics…</p>
+        </section>
+
+        <section class="diagPart criticCard" id="criticPart" aria-labelledby="criticTitle">
+          <div class="criticHeader">
+            <div>
+              <h3 id="criticTitle">AI critic</h3>
+              <p class="helper">Sends notes (not audio) to the critic service.</p>
+            </div>
+            <button id="runCritic" type="button" class="primary">Analyse with AI</button>
+          </div>
+          <p id="criticStatus" class="criticStatus" role="status">Run this after listening to the transcription.</p>
+          <div id="criticOutput"></div>
+        </section>
+
+        <section class="diagPart" id="diagNotes" aria-labelledby="diagNotesTitle">
+          <h3 id="diagNotesTitle">Detected notes</h3>
+          <p class="helper">Select a row to move the transport to that note.</p>
+          <div class="tableWrap">
+            <table>
+              <thead><tr><th>Time</th><th>Note</th><th>Duration</th><th>Confidence</th><th id="extraHead">Position</th><th>Chord</th><th>Role</th><th>Support</th></tr></thead>
+              <tbody id="notesBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="diagPart" id="diagDownloads" aria-labelledby="diagDownloadsTitle">
+          <h3 id="diagDownloadsTitle">Downloads</h3>
+          <div class="downloadsRow">
+            <button id="downloadJson" type="button" disabled>Download JSON</button>
+            <button id="downloadOriginalAudio" type="button">Download captured audio</button>
+            <button id="downloadMidi" type="button" hidden>Download MIDI</button>
+          </div>
+          <p id="originalAudioMeta" class="helper"></p>
+        </section>
       </div>
-    </section>
+    </details>
   </main>
   <div class="bottomSpacer" aria-hidden="true"></div>
 

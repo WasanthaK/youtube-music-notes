@@ -39,6 +39,15 @@ async function loadLatestResult() {
   }
 }
 
+// UX-05 (§8): the result is read from IndexedDB once. critic.js, original-audio.js and
+// clean-playback.js call this instead of opening their own copy (same object, same Blob).
+let sharedResultPromise = null;
+function loadSharedResult() {
+  if (!sharedResultPromise) sharedResultPromise = loadLatestResult();
+  return sharedResultPromise;
+}
+window.loadSharedResult = loadSharedResult;
+
 function el(tag, attrs = {}) {
   const node = document.createElementNS(NS, tag);
   Object.entries(attrs).forEach(([k,v]) => node.setAttribute(k, v));
@@ -426,16 +435,104 @@ function wireTabUi(container) {
   container.addEventListener('blur', () => { tabLoopAnchorT = null; });
 }
 
+/** §4 part 4: the full text version of the TAB. A row seeks the transport to the note's start. */
 function renderTable(notes, instrument) {
   const body = document.querySelector('#notesBody');
   body.innerHTML = '';
   document.querySelector('#extraHead').textContent = instrument === 'guitar' ? 'String / fret' : 'MIDI';
+  const cell = (tr, text) => { const td = document.createElement('td'); td.textContent = text; tr.append(td); return td; };
+  const dash = v => (v === undefined || v === null || v === '' ? '–' : String(v));
   notes.forEach(n => {
     const tr = document.createElement('tr');
     const pos = instrument === 'guitar' && n.guitar ? `String ${n.guitar.string}, fret ${n.guitar.fret}` : n.midi;
     tr.dataset.start = n.start;
-    tr.innerHTML = `<td>${n.start.toFixed(2)}s</td><td>${n.name}</td><td>${(n.end-n.start).toFixed(2)}s</td><td>${Math.round(n.confidence*100)}%</td><td>${pos}</td>`;
+    const timeCell = document.createElement('td');
+    const seek = document.createElement('button'); // native control: keyboard users reach the row through it
+    seek.type = 'button';
+    seek.className = 'noteSeek';
+    seek.textContent = `${n.start.toFixed(2)}s`;
+    seek.setAttribute('aria-label', `Move the transport to ${n.start.toFixed(2)} seconds, ${n.name}`);
+    timeCell.append(seek);
+    tr.append(timeCell);
+    cell(tr, n.name);
+    cell(tr, `${(n.end - n.start).toFixed(2)}s`);
+    cell(tr, `${Math.round(n.confidence * 100)}%`);
+    cell(tr, pos);
+    cell(tr, dash(n.chordId));
+    cell(tr, dash(n.musicalRole));
+    cell(tr, dash(n.guitarEarSupport));
     body.append(tr);
+  });
+  if (!body.dataset.wired) {
+    body.dataset.wired = '1';
+    body.addEventListener('click', event => {
+      const tr = event.target.closest('tr');
+      if (!tr || !body.contains(tr)) return;
+      transportSeek(Number(tr.dataset.start));
+    });
+  }
+}
+
+/** §4 part 1: key/value list. Fields that the engine did not produce are left out, not guessed. */
+function renderRunSummary(res) {
+  const list = document.querySelector('#runSummary');
+  if (!list) return;
+  const summary = res.summary || {};
+  const bench = res.benchmark || null;
+  const clock = TabLayout.formatClock;
+  const rows = [];
+  const add = (label, value) => { if (value !== undefined && value !== null && value !== '') rows.push([label, String(value)]); };
+  const pct = v => (Number.isFinite(Number(v)) ? `${Math.round(Number(v) * 100)} %` : null);
+
+  add('Engine', res.engine);
+  const ear = summary.guitarEar;
+  if (ear) {
+    add('Guitar Ear', [
+      ear.model, ear.phase ? `phase ${ear.phase}` : null, ear.device ? `device ${ear.device}` : null,
+      ear.available === undefined ? null : (ear.available ? 'available' : 'not available'),
+      ear.modelFallbackReason ? `fallback: ${ear.modelFallbackReason}` : null,
+      ear.error ? `error: ${ear.error}` : null
+    ].filter(Boolean).join(' · '));
+  }
+  const tempo = summary.tempo;
+  if (tempo && tempo.available) {
+    add('Tempo', [
+      Number.isFinite(Number(tempo.bpm)) ? `${Math.round(tempo.bpm)} BPM` : null,
+      Number.isFinite(Number(tempo.pulseBpm)) ? `pulse ${Math.round(tempo.pulseBpm)} BPM` : null,
+      pct(tempo.confidence) ? `confidence ${pct(tempo.confidence)}` : null,
+      tempo.metricalMode ? `mode ${tempo.metricalMode}` : null,
+      tempo.method ? String(tempo.method) : null,
+      TabLayout.tempoKnown(res) ? null : 'below the 25 % confidence the engine needs, so not used'
+    ].filter(Boolean).join(' · '));
+  } else {
+    add('Tempo', 'not detected');
+  }
+  if (summary.rhythm) add('Rhythm grid', [summary.rhythm.enabled ? 'enabled' : 'disabled', summary.rhythm.mode].filter(Boolean).join(' · '));
+  add('Notes', [
+    `${(res.notes || []).length} notes`,
+    Number.isFinite(Number(summary.highConfidence)) ? `${summary.highConfidence} high confidence` : null,
+    Number.isFinite(Number(summary.uncertain)) ? `${summary.uncertain} uncertain` : null,
+    pct(summary.averageConfidence) ? `average ${pct(summary.averageConfidence)}` : null
+  ].filter(Boolean).join(' · '));
+  const size = Number(res.captured_audio_size_bytes) > 0 ? `${(Number(res.captured_audio_size_bytes) / 1024 / 1024).toFixed(2)} MB` : null;
+  add('Capture', [
+    bench?.mode,
+    bench && Number.isFinite(Number(bench.startSeconds)) && Number.isFinite(Number(bench.endSeconds)) ? `video ${clock(bench.startSeconds)}–${clock(bench.endSeconds)}` : null,
+    Number.isFinite(Number(bench?.requestedDurationSeconds)) ? `requested ${bench.requestedDurationSeconds} s` : null,
+    Number.isFinite(Number(res.duration_seconds)) ? `${Number(res.duration_seconds).toFixed(1)} s captured` : null,
+    size, res.captured_audio_mime_type
+  ].filter(Boolean).join(' · '));
+  add('Mode', res.mode);
+  if (Array.isArray(res.warnings) && res.warnings.length) add('Warnings', res.warnings.join(' '));
+  if (res.diagnostic) add('Diagnostic upload', [res.diagnostic.supabase_status, res.diagnostic.supabase_error].filter(Boolean).join(' · '));
+
+  list.textContent = '';
+  rows.forEach(([label, value]) => {
+    const row = document.createElement('div');
+    const dt = document.createElement('dt'); dt.textContent = label;
+    const dd = document.createElement('dd'); dd.textContent = value;
+    row.append(dt, dd);
+    list.append(row);
   });
 }
 
@@ -1390,7 +1487,7 @@ function onTransportKeydown(event) {
   SHORTCUT_ACTIONS[action]();
 }
 
-// ------------------------------------------------------------------ voice select (temporary "Test playback" panel)
+// ------------------------------------------------------------------ voice select (Diagnostics → Test playback)
 
 function refreshVoiceSelect() {
   const select = document.querySelector('#transcriptionVoice');
@@ -1474,6 +1571,15 @@ function initTransport(res) {
   transportOnTabRendered();
 }
 
+/** No result: keep Diagnostics honest and the buttons that need data disabled. */
+function diagnosticsUnavailable(message) {
+  const list = document.querySelector('#runSummary');
+  if (list) { list.textContent = ''; const row = document.createElement('div'); const dd = document.createElement('dd'); dd.textContent = message; row.append(dd); list.append(row); }
+  document.querySelectorAll('#diagnostics button').forEach(b => { b.disabled = true; });
+  const voice = document.querySelector('#transcriptionVoice');
+  if (voice) voice.disabled = true;
+}
+
 function transportUnavailable(message) {
   transport.state = 'loading';
   transport.source = null;
@@ -1486,15 +1592,17 @@ function transportUnavailable(message) {
 (async () => {
   renderTransport(); // §3.2 Loading: everything disabled
   try {
-    result = await loadLatestResult();
+    result = await loadSharedResult();
   } catch (error) {
     renderTabMessage(TabLayout.MESSAGES.loadError.replace('{message}', error?.message || String(error))); // §1
+    diagnosticsUnavailable(`Could not load the result: ${error?.message || String(error)}`);
     transportUnavailable();
     return;
   }
 
   if (!result) {
     renderTabMessage(TabLayout.MESSAGES.noResult); // §1
+    diagnosticsUnavailable(TabLayout.MESSAGES.noResult);
     transportUnavailable();
     return;
   }
@@ -1504,6 +1612,12 @@ function transportUnavailable(message) {
   window.addEventListener('resize', scheduleTabRelayout); // §2.10
   renderTable(result.notes || [], result.instrument);
   initTransport(result); // §3
+  renderRunSummary(result); // §4
+  document.querySelector('#downloadJson').disabled = false;
+  const critic = document.querySelector('#criticPart');
+  if (critic) critic.hidden = result.instrument !== 'guitar'; // §4 part 3: hidden for flute
+  const midiButton = document.querySelector('#downloadMidi');
+  midiButton.hidden = !result.midi_base64; // §4 part 5: only if midi_base64 is not null
 
   document.querySelector('#downloadJson').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }));
@@ -1511,7 +1625,7 @@ function transportUnavailable(message) {
   });
 
   document.querySelector('#downloadMidi').addEventListener('click', () => {
-    if (!result.midi_base64) return alert('MIDI export not available.');
+    if (!result.midi_base64) return;
     downloadData('music-notes.mid', b64ToBlobUrl(result.midi_base64, 'audio/midi'));
   });
 })();

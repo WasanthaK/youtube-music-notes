@@ -14,7 +14,7 @@ const BENCHMARK_MODE = 'node-cli-v1';
 
 function usage() {
   return `Usage: node tools/transcribe.mjs <in.wav> <out.json> [--instrument guitar|flute] [--no-guitar-ear] [--dump-stages]
-       node tools/transcribe.mjs --notes-in <ref.json> <out.json>
+       node tools/transcribe.mjs --notes-in <ref.json> <out.json> [--solver phrase|cluster]
 
 Runs the Chrome extension's transcription pipeline (transcribeAudio in src/pipeline.js) on a
 WAV file and writes the same result object the extension produces, as JSON.
@@ -34,6 +34,9 @@ WAV file and writes the same result object the extension produces, as JSON.
                         or {"notes": [...]}. <in.wav> is not used in this mode; give only <out.json>.
                         The output has the normal result shape with guitar.string/guitar.fret filled
                         (guitar is null for a note the solver cannot place).
+  --solver NAME         With --notes-in only: fretboard solver to run, phrase (whole-phrase Viterbi,
+                        src/phraseSolver.js) or cluster (the original per-cluster solver). Default:
+                        the pipeline's own choice, SOLVER in src/guitarEnginePhase2d.js.
   -h, --help            Show this help.
 
 Engines: Basic Pitch via @spotify/basic-pitch on the TensorFlow.js CPU backend (model from
@@ -57,7 +60,7 @@ class CliError extends Error {}
 
 function parseArgs(argv) {
   const positional = [];
-  const options = { instrument: 'guitar', guitarEar: true, dumpStages: false, notesIn: null, help: false };
+  const options = { instrument: 'guitar', guitarEar: true, dumpStages: false, notesIn: null, solver: null, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '-h' || arg === '--help') options.help = true;
@@ -67,6 +70,11 @@ function parseArgs(argv) {
       const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
       if (!value) throw new UsageError('--notes-in needs a file path');
       options.notesIn = value;
+    }
+    else if (arg === '--solver' || arg.startsWith('--solver=')) {
+      const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
+      if (value !== 'phrase' && value !== 'cluster') throw new UsageError(`--solver must be phrase or cluster, got ${value === undefined ? 'nothing' : JSON.stringify(value)}`);
+      options.solver = value;
     }
     else if (arg === '--instrument' || arg.startsWith('--instrument=')) {
       const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
@@ -82,6 +90,7 @@ function parseArgs(argv) {
     [options.output] = positional;
     return options;
   }
+  if (options.solver) throw new UsageError('--solver is only supported with --notes-in (the full pipeline uses SOLVER in src/guitarEnginePhase2d.js)');
   if (positional.length !== 2) throw new UsageError(`expected <in.wav> and <out.json>, got ${positional.length} argument${positional.length === 1 ? '' : 's'}`);
   [options.input, options.output] = positional;
   return options;
@@ -124,14 +133,17 @@ async function runNotesIn(args, started) {
   });
 
   let assignNotesToGuitar;
+  let SOLVER;
   try {
-    ({ assignNotesToGuitar } = await import('../src/guitarEnginePhase2d.js'));
+    ({ assignNotesToGuitar, SOLVER } = await import('../src/guitarEnginePhase2d.js'));
   } catch (error) {
     const missing = error?.code === 'ERR_MODULE_NOT_FOUND' ? /Cannot find package '([^']+)'/.exec(error.message)?.[1] : null;
     if (missing) throw new CliError(`npm package "${missing}" is not installed; run npm install in extension/ first`);
     throw error;
   }
-  const notes = assignNotesToGuitar(list);
+  const solver = args.solver || SOLVER;
+  log(`fretboard solver: ${solver}`);
+  const notes = assignNotesToGuitar(list, { solver });
   const unplaced = notes.filter(note => !note.guitar).length;
   if (unplaced) log(`WARNING: ${unplaced} note${unplaced === 1 ? '' : 's'} could not be placed on the fretboard (guitar: null)`);
   const duration = notes.reduce((max, note) => Math.max(max, note.end), 0);
@@ -144,7 +156,7 @@ async function runNotesIn(args, started) {
     warnings: ['Notes supplied by --notes-in; only the fretboard assignment was run.'],
     midi_base64: null,
     engine: 'notes-in-fretboard-solver',
-    summary: { playableNotes: notes.length, unplacedNotes: unplaced, durationSeconds: duration },
+    summary: { playableNotes: notes.length, unplacedNotes: unplaced, durationSeconds: duration, fretboardSolver: solver },
     benchmark: null,
   };
   fs.writeFileSync(outputPath, `${JSON.stringify(result, jsonReplacer, 2)}\n`);

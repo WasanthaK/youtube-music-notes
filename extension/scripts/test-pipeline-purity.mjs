@@ -1,12 +1,12 @@
-// Checks that src/pipeline.js and src/guitarEarCore.js, and everything they import, can run
-// outside a browser.
+// Checks that src/pipeline.js, src/guitarEarCore.js and src/phraseSolver.js, and everything they
+// import, can run outside a browser.
 //
 // (i)  Statically resolves the relative import graph of both roots and fails if any
 //      file in it references a browser global or a Node-only module, or imports a bare
 //      package that is not on the allow-list below.
 // (ii) Dynamically imports src/pipeline.js in plain Node and checks that transcribeAudio
 //      is an exported function, and the same for src/guitarEarCore.js and
-//      analyzeGuitarEarSamples.
+//      analyzeGuitarEarSamples, and src/phraseSolver.js and solvePhraseClusters.
 //
 // Run from extension/: node scripts/test-pipeline-purity.mjs
 import fs from 'node:fs';
@@ -16,6 +16,8 @@ import { pathToFileURL } from 'node:url';
 const ENTRY = path.resolve('src/pipeline.js');
 // Guitar Ear inference shared by the browser adapter and the Node CLI (tools/transcribe.mjs).
 const CORE_ENTRY = path.resolve('src/guitarEarCore.js');
+// Whole-phrase fretboard solver (S4-01): imported by the pipeline and by tools/transcribe.mjs.
+const SOLVER_ENTRY = path.resolve('src/phraseSolver.js');
 
 const FORBIDDEN = [
   'chrome', 'indexedDB', 'document', 'window', 'navigator', 'AudioContext', 'OfflineAudioContext',
@@ -98,10 +100,10 @@ function checkIdentifiers(file, code) {
   }
 }
 
-console.log('(i) static import graph of src/pipeline.js and src/guitarEarCore.js');
+console.log('(i) static import graph of src/pipeline.js, src/guitarEarCore.js and src/phraseSolver.js');
 const visited = new Set();
 const packages = new Map();
-const queue = [ENTRY, CORE_ENTRY];
+const queue = [ENTRY, CORE_ENTRY, SOLVER_ENTRY];
 while (queue.length) {
   const file = queue.shift();
   if (visited.has(file)) continue;
@@ -161,6 +163,15 @@ try {
   } else {
     fail(`importing src/guitarEarCore.js failed: ${error?.message || error}`);
   }
+}
+
+console.log('(ii) dynamic import of src/phraseSolver.js in plain Node');
+try {
+  const mod = await import(pathToFileURL(SOLVER_ENTRY).href);
+  if (typeof mod.solvePhraseClusters !== 'function') fail('src/phraseSolver.js does not export a function named solvePhraseClusters');
+  else console.log('  ok solvePhraseClusters is an exported function');
+} catch (error) {
+  fail(`importing src/phraseSolver.js failed: ${error?.message || error}`);
 }
 
 if (failures.length) {

@@ -1,6 +1,16 @@
 import { addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from '@spotify/basic-pitch';
 import { applyTempoGrid } from './rhythmGrid.js';
 import { decodeGuitarPerformance } from './guitarMusicalDecoder.js';
+import { groupIntoOnsets } from './onsetClusters.js';
+import { PHRASE_SOLVER_VERSION, solvePhraseClusters, assignNotesPhrase } from './phraseSolver.js';
+
+// Fretboard solver used by the pipeline (buildGuitarTranscriptionPhase2d) and by
+// tools/transcribe.mjs --notes-in (assignNotesToGuitar):
+//   'phrase'  whole-phrase Viterbi solver (src/phraseSolver.js, S4-01)
+//   'cluster' the original per-cluster solver with hand-position carry-over (assignClusterToGuitar)
+export const SOLVER = 'phrase';
+export const SOLVERS = Object.freeze(['phrase', 'cluster']);
+const SOLVER_IDS = { phrase: PHRASE_SOLVER_VERSION, cluster: 'cluster-greedy-v1' };
 
 const STRINGS = [
   { string: 1, stringName: 'e', openMidi: 64 },
@@ -14,7 +24,6 @@ const STRINGS = [
 const GUITAR_MIN_HZ = 80;
 const GUITAR_MAX_HZ = 1320;
 const MAX_FRET = 24;
-const ONSET_CLUSTER_SECONDS = 0.065;
 const SAME_NOTE_MERGE_SECONDS = 0.055;
 const GUITAR_EAR_ATTACK_MATCH_SECONDS = 0.18;
 const GUITAR_EAR_ACTIVE_PAD_SECONDS = 0.08;
@@ -107,20 +116,6 @@ function isTeachingCandidate(note) {
   if (sources.has('balanced')) return note.amplitude >= 0.46 && note.duration >= 0.08;
   if (sources.has('sensitive')) return note.amplitude >= 0.66 && note.duration >= 0.14;
   return false;
-}
-
-function groupIntoOnsets(notes) {
-  const clusters = [];
-  for (const note of notes) {
-    const last = clusters[clusters.length - 1];
-    if (!last || note.start - last.anchor > ONSET_CLUSTER_SECONDS) {
-      clusters.push({ anchor: note.start, notes: [note] });
-    } else {
-      last.notes.push(note);
-      last.anchor = last.notes.reduce((sum, item) => sum + item.start, 0) / last.notes.length;
-    }
-  }
-  return clusters;
 }
 
 function inActiveInterval(anchor, intervals) {
@@ -294,13 +289,33 @@ function compactGuitarEar(guitarEar) {
   };
 }
 
+function assignClustersCluster(clusterNoteLists) {
+  let previousHandPosition = 3;
+  return clusterNoteLists.map(notes => {
+    const assigned = assignClusterToGuitar(notes, previousHandPosition);
+    previousHandPosition = assigned.handPosition;
+    return assigned.notes;
+  });
+}
+
+// Runs the selected solver over clusters (arrays of notes, in time order). Returns, per cluster,
+// the placed notes with `guitar` set; notes that cannot be placed are left out.
+function assignClusters(clusterNoteLists, solver = SOLVER) {
+  if (solver === 'cluster') return assignClustersCluster(clusterNoteLists);
+  if (solver === 'phrase') return solvePhraseClusters(clusterNoteLists).map(result => result.notes);
+  throw new Error(`unknown fretboard solver ${JSON.stringify(solver)} (expected one of ${SOLVERS.join(', ')})`);
+}
+
 // Fretboard assignment on its own, for evaluation tooling (tools/transcribe.mjs --notes-in).
 // Takes notes ({ start, end, midi, confidence? }), groups them into onset clusters exactly as the
-// pipeline does and runs the same solver (assignClusterToGuitar) with the same hand-position
-// carry-over. Returns one entry per input note, in input order: the note with `guitar`
+// pipeline does and runs the same solver as the pipeline (SOLVER, or options.solver: 'phrase' or
+// 'cluster'). Returns one entry per input note, in input order: the note with `guitar`
 // ({ string, stringName, fret }) filled in, or `guitar: null` when the solver could not place it
 // (out of range, or dropped from a chord that cannot be fingered).
-export function assignNotesToGuitar(inputNotes) {
+export function assignNotesToGuitar(inputNotes, options = {}) {
+  const solver = options.solver ?? SOLVER;
+  if (solver === 'phrase') return assignNotesPhrase(inputNotes);
+  if (solver !== 'cluster') throw new Error(`unknown fretboard solver ${JSON.stringify(solver)} (expected one of ${SOLVERS.join(', ')})`);
   const tagged = inputNotes.map((note, index) => ({
     ...note,
     confidence: Number.isFinite(Number(note.confidence)) ? Number(note.confidence) : 1,
@@ -329,11 +344,9 @@ export function buildGuitarTranscriptionPhase2d(frames, onsets, contours, guitar
   if (onStage) onStage('decoder', musical.clusters.flatMap(cluster => cluster.notes));
 
   const playable = [];
-  let previousHandPosition = 3;
+  const assignedClusters = assignClusters(musical.clusters.map(cluster => cluster.notes));
   musical.clusters.forEach((cluster, chordId) => {
-    const assigned = assignClusterToGuitar(cluster.notes, previousHandPosition);
-    previousHandPosition = assigned.handPosition;
-    for (const note of assigned.notes) {
+    for (const note of assignedClusters[chordId]) {
       playable.push({
         ...note,
         chordId,
@@ -378,6 +391,7 @@ export function buildGuitarTranscriptionPhase2d(frames, onsets, contours, guitar
       guitarEar: compactGuitarEar(guitarEar),
       guitarEarGate: gated.stats,
       tempo, rhythm: rhythmic.stats, musicalDecoder: musical.stats,
+      fretboardSolver: SOLVER_IDS[SOLVER],
     },
   };
 }

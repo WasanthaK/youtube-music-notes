@@ -45,6 +45,9 @@ function mergeStrokeNotes(clusters, strokeTime) {
 
       byMidi.set(midi, {
         ...best,
+        // Keep the detected (Basic Pitch / gate) onset of the winning note so the
+        // decoder can restore it (DECODER_PRESERVE_ONSETS); `start` is the grid time.
+        originalStart: Number.isFinite(Number(best.originalStart)) ? Number(best.originalStart) : Number(best.start),
         start: strokeTime,
         end: maxEnd,
         duration: Math.max(0.04, maxEnd - strokeTime),

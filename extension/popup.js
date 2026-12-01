@@ -16,6 +16,7 @@ const benchmarkBtn = document.querySelector('#benchmark');
 const statusEl = document.querySelector('#status');
 const errorEl = document.querySelector('#error');
 const progressEl = document.querySelector('#progress');
+const progressTextEl = document.querySelector('#progressText');
 const previewEl = document.querySelector('#preview');
 const instrumentEl = document.querySelector('#instrument');
 const lengthInputs = [...document.querySelectorAll('input[name="captureSeconds"]')];
@@ -60,16 +61,27 @@ function setInputsDisabled(disabled) {
   shareDiagnosticsEl.disabled = disabled;
 }
 
+// UX-07 (4.1.3): both regions are live. Writing the same text again would replace the text node and be
+// read out again (render() runs every 500 ms while recording and every second while polling), so only write changes.
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
 function showStatus(text) {
-  errorEl.hidden = true;
-  errorEl.textContent = '';
-  statusEl.textContent = text;
+  if (!errorEl.hidden) errorEl.hidden = true;
+  setText(errorEl, '');
+  setText(statusEl, text);
 }
 
 function showError(text) {
-  statusEl.textContent = '';
-  errorEl.textContent = text;
-  errorEl.hidden = false;
+  setText(statusEl, '');
+  setText(errorEl, text);
+  if (errorEl.hidden) errorEl.hidden = false;
+}
+
+function setProgressText(text) {
+  setText(progressTextEl, text || '');
+  progressTextEl.hidden = !text;
 }
 
 function showProgress(value, label, valueText) {
@@ -86,6 +98,7 @@ function showProgress(value, label, valueText) {
 function hideProgress() {
   progressEl.hidden = true;
   progressEl.removeAttribute('aria-valuetext');
+  setProgressText('');
 }
 
 function renderPreview() {
@@ -126,13 +139,20 @@ function render() {
     const segment = Number(worker.segmentSeconds);
     const { elapsedSeconds, value } = recordingProgress(worker.captureStartedAt, segment, Date.now());
     const of = Number.isFinite(segment) && segment > 0 ? ` of ${formatClock(segment)}` : '';
-    showStatus(`Recording ${formatClock(elapsedSeconds)}${of}. Keep the video tab playing. You can close this popup.`);
+    // The live text is constant (read once). The running clock is shown next to the bar and is not live.
+    showStatus('Recording. Keep the video tab playing. You can close this popup.');
     if (value === null) hideProgress();
-    else showProgress(value, 'Recording progress', `${Math.floor(elapsedSeconds)} of ${Math.round(segment)} seconds`);
+    else {
+      showProgress(value, 'Recording progress', `${Math.floor(elapsedSeconds)} of ${Math.round(segment)} seconds`);
+      setProgressText(`${formatClock(elapsedSeconds)}${of}`);
+    }
   } else if (view === 'analysing') {
     const stage = worker.stage || 'starting';
-    showStatus(`Analysing in Chrome: ${stage}.`);
+    // The percent changes every 1 %: keep it out of the live text and show it next to the bar instead.
+    const percent = /(\d+)\s*%$/.exec(stage);
+    showStatus(`Analysing in Chrome: ${stage.replace(/\s*\d+\s*%$/, '')}.`);
     showProgress(worker.progress, 'Analysis progress', stage.replace(/ %$/, ' percent'));
+    setProgressText(percent ? `${percent[1]} %` : '');
   } else if (view === 'done') {
     showStatus(doneStatusText(worker.noteCount, worker.captureMessage));
     hideProgress();
@@ -152,6 +172,24 @@ function render() {
   }
 
   scheduleTimers(view);
+  restoreFocus(view);
+}
+
+// UX-07 (2.4.3): when the control that had focus is hidden or disabled by a state change, move focus to the
+// control that took its place instead of dropping it to the document body.
+let lastFocused = null;
+document.addEventListener('focusin', event => { lastFocused = event.target; });
+function isUsable(node) {
+  return !!node && node.isConnected && !node.disabled && !node.closest('[hidden]');
+}
+function restoreFocus(view) {
+  if (!lastFocused) return;
+  // the status box only stands in for focus while analysing (no button exists then); hand focus back to a real control afterwards
+  const standIn = lastFocused === statusEl && view !== 'analysing';
+  if (isUsable(lastFocused) && !standIn) return;
+  const order = view === 'recording' ? [stopBtn] : view === 'done' ? [openResultBtn, newCaptureBtn] : view === 'analysing' ? [] : [captureBtn];
+  const target = order.find(isUsable) || (view === 'analysing' ? statusEl : null);
+  if (target) { lastFocused = target; target.focus(); }
 }
 
 function scheduleTimers(view) {

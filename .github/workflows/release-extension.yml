@@ -61,6 +61,10 @@ jobs:
         working-directory: extension
         run: node scripts/test-transport-core.mjs
 
+      - name: Test accessibility tokens
+        working-directory: extension
+        run: node scripts/test-a11y-tokens.mjs
+
       - name: Build extension
         working-directory: extension
         run: npm run build

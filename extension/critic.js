@@ -56,7 +56,9 @@ async function runCritic() {
   const button = document.querySelector('#runCritic');
   const status = document.querySelector('#criticStatus');
   const output = document.querySelector('#criticOutput');
+  const errorEl = document.querySelector('#criticError');
   button.disabled = true;
+  if (errorEl) { errorEl.hidden = true; errorEl.textContent = ''; }
   status.textContent = 'AI critic is examining the note/chord trace…';
   output.innerHTML = '';
 
@@ -88,7 +90,10 @@ async function runCritic() {
     renderCritic(data.critic, data.model);
     status.textContent = 'AI diagnostic complete.';
   } catch (error) {
-    status.textContent = `AI diagnostic failed: ${error?.message || error}`;
+    // UX-07 (4.1.3): a failure is an alert, not a polite status
+    const message = `AI diagnostic failed: ${error?.message || error}`;
+    if (errorEl) { status.textContent = ''; errorEl.textContent = message; errorEl.hidden = false; }
+    else status.textContent = message;
   } finally {
     button.disabled = false;
   }

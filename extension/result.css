@@ -4,6 +4,9 @@
   --text: #171717; --tab-fret: #171717; --text-muted: #595959; --tab-low: #6B6B6B;
   --accent: #1D4ED8; --on-accent: #FFFFFF; --bar: #404040; --playhead: #C2410C;
   --danger: #B91C1C; --success: #15803D; --tab-line: #8C8C8C; --border: #8C8C8C; --focus: var(--accent);
+  /* UX-07: critic badges (label text always says the level, so colour is not the only cue) */
+  --badge-neutral-bg: #E8E8E8; --badge-neutral-text: #171717; --badge-good-bg: #DCF0E1; --badge-good-text: #14532D;
+  --badge-warn-bg: #FBEFC6; --badge-warn-text: #5C3D00; --badge-bad-bg: #FAE0E0; --badge-bad-text: #7F1D1D;
   /* §6.1 type: size / line height / weight, each with the family so `font:` stays valid */
   --fs-h1: 650 20px/28px Inter, system-ui, sans-serif; --fs-h2: 650 16px/24px Inter, system-ui, sans-serif; --fs-h3: 650 14px/20px Inter, system-ui, sans-serif;
   --fs-body: 400 14px/20px Inter, system-ui, sans-serif; --fs-small: 400 13px/18px Inter, system-ui, sans-serif; --fs-caption: 400 12px/16px Inter, system-ui, sans-serif;
@@ -18,8 +21,12 @@
     --text: #EDEDED; --tab-fret: #EDEDED; --text-muted: #A8A8A8; --tab-low: #A0A0A0;
     --accent: #8AB4F8; --on-accent: #0B1B33; --bar: #BDBDBD; --playhead: #FB923C;
     --danger: #F87171; --success: #4ADE80; --tab-line: #757575; --border: #757575;
+    --badge-neutral-bg: #2E2E2E; --badge-neutral-text: #EDEDED; --badge-good-bg: #1B3A25; --badge-good-text: #BBF7D0;
+    --badge-warn-bg: #43360E; --badge-warn-text: #FDE68A; --badge-bad-bg: #4A1D1D; --badge-bad-text: #FECACA;
   }
 }
+/* UX-07 (WCAG 2.4.11): focused controls scroll clear of the fixed transport; --transport-h is measured by result.js */
+html { scroll-padding-top: var(--sp-2); scroll-padding-bottom: calc(var(--transport-h, 64px) + var(--sp-4)); }
 body { margin: 0; background: var(--bg); color: var(--text); }
 a { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -30,7 +37,7 @@ a { color: var(--accent); }
 h1 { margin: 0; font: var(--fs-h1); overflow-wrap: anywhere; }
 .meta { margin: var(--sp-1) 0 0; color: var(--text-muted); font: var(--fs-small); }
 .meta a { color: var(--accent); }
-.notice { margin: 0 0 var(--sp-4); padding: 10px var(--sp-3); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: var(--fs-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notice { margin: 0 0 var(--sp-4); padding: 10px var(--sp-3); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: var(--fs-small); overflow-wrap: anywhere; }
 button { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); padding: 8px 12px; cursor: pointer; font: var(--fs-body); }
 button:hover:not(:disabled) { background: var(--bg); }
 /* §6.3 disabled controls: no opacity; --text-muted text on --surface with a --border outline */
@@ -40,21 +47,24 @@ button.primary:hover:not(:disabled) { background: var(--accent); filter: brightn
 main { max-width: 1200px; margin: 0 auto; padding: 0 var(--sp-6); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 16px; overflow: hidden; }
 h2 { margin: 0 0 14px; font: var(--fs-h2); }
-.tableWrap { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { text-align: left; border-bottom: 1px solid var(--bg); padding: 8px; }
+.tableWrap { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; scroll-padding-top: 36px; }
+table { width: 100%; border-collapse: collapse; font: var(--fs-small); }
+th, td { text-align: left; border-bottom: 1px solid var(--bg); padding: 3px 8px; }
+th { padding-top: 6px; padding-bottom: 6px; }
 th { position: sticky; top: 0; background: var(--surface); }
 .criticHeader { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
 .criticHeader h3 { margin-bottom: 5px; }
 .helper { margin: 0; color: var(--text-muted); font-size: 13px; max-width: 680px; line-height: 1.45; }
 .criticStatus { color: var(--text-muted); font-size: 13px; margin: 16px 0 0; }
+.criticError { color: var(--danger); font: var(--fs-small); font-weight: 650; margin: 16px 0 0; }
+.criticError[hidden] { display: none; }
 .criticGrid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; margin-top: 16px; }
 .criticScore, .criticBadgeRow { border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; justify-content: space-between; gap: 10px; align-items: center; font-size: 13px; }
 .criticScore strong { font-size: 16px; }
-.criticBadge { text-transform: capitalize; border-radius: 999px; padding: 3px 8px; font-size: 12px; background: #ececec; color: #171717; }
-.criticBadge.low, .criticBadge.promising { background: #e9f6ec; }
-.criticBadge.medium, .criticBadge.mixed { background: #fff4d6; }
-.criticBadge.high, .criticBadge.poor { background: #fde8e8; }
+.criticBadge { text-transform: capitalize; border-radius: 999px; padding: 3px 8px; font-size: 12px; background: var(--badge-neutral-bg); color: var(--badge-neutral-text); }
+.criticBadge.low, .criticBadge.promising { background: var(--badge-good-bg); color: var(--badge-good-text); }
+.criticBadge.medium, .criticBadge.mixed { background: var(--badge-warn-bg); color: var(--badge-warn-text); }
+.criticBadge.high, .criticBadge.poor { background: var(--badge-bad-bg); color: var(--badge-bad-text); }
 .criticSummary { margin: 16px 0 0; line-height: 1.5; }
 .criticSections { margin-top: 16px; }
 .criticSection { display: grid; grid-template-columns: 90px 72px 1fr; gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--bg); font-size: 13px; }
@@ -107,7 +117,7 @@ svg.tabLine { display: block; max-width: 100%; overflow: visible; }
 .tabCursor { display: none; fill: none; stroke: var(--focus); stroke-width: 2; pointer-events: none; }
 .tabLines:focus-visible .tabCursor { display: inline; }
 /* §2.8 tooltip */
-.tabTooltip { position: absolute; z-index: 3; max-width: 280px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: var(--fs-caption); font-variant-numeric: tabular-nums; box-shadow: 0 4px 12px rgba(0, 0, 0, .18); pointer-events: none; }
+.tabTooltip { position: absolute; z-index: 3; max-width: 280px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: var(--fs-caption); font-variant-numeric: tabular-nums; box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
 .tabTooltip[hidden] { display: none; }
 
 /* ---------------------------------------------------------------------------
@@ -117,16 +127,16 @@ svg.tabLine { display: block; max-width: 100%; overflow: visible; }
 svg.tabLine { cursor: pointer; }
 .tabLoopBand { fill: var(--accent); fill-opacity: .12; pointer-events: none; }
 .tabLoopBand.off { fill-opacity: .05; }
-.tabLoopHandle { fill: var(--accent); fill-opacity: .55; cursor: ew-resize; pointer-events: all; }
+.tabLoopHandle { fill: var(--accent); fill-opacity: .7; cursor: ew-resize; pointer-events: all; }
 .tabPlayhead { stroke: var(--playhead); stroke-width: 2; pointer-events: none; }
 
 /* ---------------------------------------------------------------------------
  * Transport (UX-04, §3.1). In the DOM right after the header; fixed to the bottom here.
  * ------------------------------------------------------------------------- */
 .transport { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -2px 8px rgba(0, 0, 0, .08); }
-.transportInner { box-sizing: border-box; max-width: 1200px; height: 64px; margin: 0 auto; padding: 0 var(--sp-6); display: flex; align-items: center; gap: var(--sp-4); }
+.transportInner { box-sizing: border-box; max-width: 1200px; min-height: 64px; margin: 0 auto; padding: var(--sp-2) var(--sp-6); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
 .transportGroup { display: flex; align-items: center; gap: var(--sp-3); }
-.transportOptions { flex: 1; flex-wrap: nowrap; }
+.transportOptions { flex: 1; flex-wrap: wrap; }
 .transport button { min-width: 32px; min-height: 32px; padding: 4px 10px; }
 .transportPlay { width: 40px; height: 40px; padding: 0; font-size: 16px; line-height: 1; }
 .transportStop { width: 32px; height: 32px; padding: 0; font-size: 12px; }
@@ -136,19 +146,21 @@ svg.tabLine { cursor: pointer; }
 .segmented label + label { border-left: 1px solid var(--border); }
 .segmented input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
 .segmented label:has(input:checked) { background: var(--accent); color: var(--on-accent); }
-.segmented label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -4px; }
+.segmented:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.segmented label:has(input:focus-visible) { outline: 2px solid var(--on-accent); outline-offset: -4px; } /* the ring colour must differ from the checked --accent fill */
+.segmented label:has(input:focus-visible:not(:checked)) { outline-color: var(--focus); }
 .segmented label:has(input:disabled) { color: var(--text-muted); background: var(--surface); cursor: not-allowed; }
 .transportSpeed { display: inline-flex; align-items: center; gap: var(--sp-2); }
-.transportSpeed input { width: 110px; accent-color: var(--accent); }
+.transportSpeed input { width: 110px; height: 24px; margin: 0; accent-color: var(--accent); } /* 24 px target (WCAG 2.5.8) */
 .transportSpeed input:disabled { cursor: not-allowed; }
 .transportSpeedText, .transportLoopText { font: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .transportSpeedText { min-width: 5ch; }
 .transportLoopGroup { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .transportLoopText { color: var(--text-muted); min-width: 13ch; }
-.transportLoop[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.transportLoop[aria-pressed="true"], .transportLoop[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); } /* hover must not turn on-accent text onto --bg */
 .transportLoopClear { width: 32px; padding: 0; }
 .transportHint { margin-left: auto; color: var(--text-muted); font: var(--fs-caption); white-space: nowrap; }
-.bottomSpacer { height: 80px; } /* §1 the fixed transport never covers the last TAB line */
+.bottomSpacer { height: calc(var(--transport-h, 64px) + var(--sp-4)); } /* §1 the fixed transport never covers the last TAB line (80 px / 120 px at the default heights) */
 
 /* ---------------------------------------------------------------------------
  * Diagnostics (UX-05, §4): <details>, closed by default (48 px closed)
@@ -169,7 +181,7 @@ svg.tabLine { cursor: pointer; }
 .testPlaybackStatus { margin: var(--sp-2) 0 0; color: var(--text-muted); font: var(--fs-caption); }
 .downloadsRow { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .downloadsRow button[hidden] { display: none; }
-.noteSeek { min-height: 32px; padding: 2px 8px; font: inherit; font-variant-numeric: tabular-nums; border: 0; background: none; color: var(--accent); text-decoration: underline; }
+.noteSeek { min-width: 24px; min-height: 24px; padding: 0 6px; margin: 0 -6px; font: inherit; font-variant-numeric: tabular-nums; border: 0; background: none; color: var(--accent); text-decoration: underline; }
 .noteSeek:hover:not(:disabled) { background: none; }
 #notesBody tr { cursor: pointer; }
 #notesBody tr:hover { background: var(--bg); }
@@ -183,15 +195,18 @@ svg.tabLine { cursor: pointer; }
 kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; font: 600 12px/18px var(--font); text-align: center; }
 
 @media (max-width: 1000px) {
-  .transportHint { display: none; }
+  .transportHint { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* visually hidden, still read */
 }
 @media (max-width: 639px) {
   .pageHeader { padding-left: var(--sp-4); padding-right: var(--sp-4); }
   main { padding-left: var(--sp-4); padding-right: var(--sp-4); }
-  /* §3.1 two rows below 640 px, 104 px tall. Six controls do not fit one 343 px row, so the loop
-     controls share row 1 with 1–3 and row 2 holds Source and Speed. DOM (= focus) order is unchanged. */
-  .transportInner { display: grid; height: 104px; padding: var(--sp-2) var(--sp-4); gap: var(--sp-2) var(--sp-2);
-    grid-template-columns: 40px 32px minmax(0, 1fr) auto; grid-template-areas: "play stop time loop" "source source source speed"; align-items: center; align-content: center; }
+}
+/* §3.1 two rows on narrow screens. UX-07: the breakpoint is 720 px, not 640, so a 1280 px window at 200 % zoom
+   (640 px) gets the compact two-row bar instead of a loose wrap. Six controls do not fit one row, so the loop
+   controls share row 1 with 1–3 and row 2 holds Source and Speed. DOM (= focus) order is unchanged. */
+@media (max-width: 719px) {
+  .transportInner { display: grid; min-height: 104px; padding: var(--sp-2) var(--sp-4); gap: var(--sp-2) var(--sp-2);
+    grid-template-columns: 40px 32px minmax(max-content, 1fr) auto; grid-template-areas: "play stop time loop" "source source source speed"; align-items: center; align-content: center; }
   .transportGroup { display: contents; }
   .transportPlay { grid-area: play; }
   .transportStop { grid-area: stop; }
@@ -202,12 +217,32 @@ kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid
   .transportLoopGroup { grid-area: loop; justify-self: end; }
   .transportLoopText { min-width: 0; }
   .segmented label { padding: 0 8px; }
-  .transportHint { display: none; }
-  .bottomSpacer { height: 120px; } /* the two-row bar is 104 px */
+  .transportHint { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (max-width: 479px) {
   .transportLoopText { display: none; } /* still read through the Loop button's aria-describedby */
   .transportSpeed input { width: 60px; }
+}
+/* 320 px (400 % zoom of 1280): Source (about 230 px) and Speed no longer share a row, so a third row holds Speed and Loop */
+@media (max-width: 439px) {
+  .transportInner { min-height: 0; grid-template-columns: 40px 32px minmax(0, 1fr); grid-template-areas: "play stop time" "source source source" "speed speed loop"; }
+  .transportSpeed { justify-self: start; }
+  .transportSpeed input { width: 96px; }
+}
+/* very short windows (400 % zoom is 256 px tall): the bar would cover half the page, so it flows after the header instead of floating */
+@media (max-height: 400px) {
+  .transport { position: static; box-shadow: none; border-top: 0; border-bottom: 1px solid var(--border); }
+  .bottomSpacer { height: var(--sp-4); }
+  html { scroll-padding-bottom: var(--sp-2); }
+}
+/* Windows high contrast: the browser replaces fills, so state cues that are only a fill need system colours */
+@media (forced-colors: active) {
+  .segmented label:has(input:checked), .transportLoop[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .tabString, .tabBar, .tabTick, .tabLedger, .tabStem { stroke: CanvasText; }
+  .tabFret, .tabHead, .tabSharp, .tabSustain, .tabStringLabel, .tabTopLabel { fill: CanvasText; }
+  .tabNote.active .tabFret, .tabNote.active .tabHead, .tabNote.active .tabSharp { fill: Highlight; }
+  .tabPlayhead, .tabCursor { stroke: Highlight; }
+  .tabLoopBand, .tabLoopHandle { fill: Highlight; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }

@@ -57,6 +57,10 @@ jobs:
         working-directory: extension
         run: node scripts/test-tab-layout.mjs
 
+      - name: Test transport core
+        working-directory: extension
+        run: node scripts/test-transport-core.mjs
+
       - name: Build extension
         working-directory: extension
         run: npm run build

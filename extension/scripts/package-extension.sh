@@ -23,6 +23,7 @@ ROOT_FILES=(
   popup.css
   result.html
   tab-layout.js
+  transport-core.js
   result.js
   result.css
   original-audio.js

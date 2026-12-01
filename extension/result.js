@@ -1,22 +1,18 @@
 const NS = 'http://www.w3.org/2000/svg';
 const DB_NAME = 'youtube-music-notes-extension';
 const STORE_NAME = 'analysis';
-const LOOKAHEAD_SECONDS = 0.6;
-const SCHEDULER_INTERVAL_MS = 100;
 
 let result;
+// Detected-notes voice state (§3.6 "the guitar voice wraps scheduleGuitarNote / scheduleFluteNote").
+// The transport sets these before each render; the synthesis code below reads them as before.
 let audioContext = null;
 let masterGain = null;
-let schedulerTimer = null;
-let uiTimer = null;
-let playbackStartedAt = 0;
-let playbackSourceDuration = 0;
 let playbackRate = 1;
-let playbackNotes = [];
-let nextNoteIndex = 0;
-let activeSources = new Set();
 let guitarWave = null;
 let pluckNoiseBuffer = null;
+let voiceSourceSink = null; // array that registerSource() fills during one voice render
+let detectedVoiceDestination = null; // the transport bus the current masterGain feeds
+let detectedVoiceContext = null;
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -82,6 +78,7 @@ let tabLastHighlightT = null;
 let tabCursorIndex = -1;
 let tabHoverIndex = -1;
 let tabUiWired = false;
+let tabLoopAnchorT = null; // §7.2 Shift + arrows: the event time the loop selection started from
 
 const tabRound = v => Math.round(v * 100) / 100;
 
@@ -240,7 +237,7 @@ function renderTabLine(layout, line) {
   }
 
   for (const ev of line.events) {
-    // §2.10 each event is a <g data-t>; UX-04 hooks click-to-seek / drag-to-loop on it (no handlers here)
+    // §2.10 each event is a <g data-t>; click-to-seek / drag-to-loop are delegated on #tabLines (wireTabPointer)
     const group = el('g', { class: 'tabEvent', 'data-t': ev.t, 'data-index': ev.index });
     group.append(el('rect', {
       class: 'tabHit', x: tabRound(ev.colLeft - 2), y: tabRound(g.staffTop - 10),
@@ -295,6 +292,7 @@ function renderTab() {
     setTabCursor(best, { announce: false, tooltip: document.activeElement === container });
   }
   if (tabLastHighlightT !== null) tabHighlightAt(tabLastHighlightT);
+  transportOnTabRendered(); // UX-04: loop bands and playhead live in the line SVGs
 }
 
 function scheduleTabRelayout() {
@@ -308,7 +306,7 @@ function scheduleTabRelayout() {
 /**
  * §2.8 active notes: start <= t < max(end, start + 0.15) get the .active class
  * (--accent, weight 700, 1 px box). t is capture time in seconds; null clears.
- * Called by updatePlaybackUi today; UX-04's transport should call it every frame.
+ * The transport (transportFrame) calls it every animation frame while playing.
  */
 function tabHighlightAt(seconds) {
   tabLastHighlightT = Number.isFinite(seconds) ? seconds : null;
@@ -398,12 +396,18 @@ function wireTabUi(container) {
   container.addEventListener('keydown', event => {
     if (!tabEventList.length) return;
     let next = null;
+    if (!(event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight'))) tabLoopAnchorT = null;
     switch (event.key) {
-      case 'ArrowLeft': next = tabCursorIndex - 1; break; // Shift+← / → loop extension: UX-04
+      case 'ArrowLeft': next = tabCursorIndex - 1; break;
       case 'ArrowRight': next = tabCursorIndex + 1; break;
       case 'Home': next = 0; break;
       case 'End': next = tabEventList.length - 1; break;
-      case 'Escape': hideTabTooltip(); event.preventDefault(); return;
+      case 'Escape': {
+        // §7.5 Esc closes the tooltip first; with no tooltip open it reaches the transport (§3.5 clear loop)
+        const tooltip = document.querySelector('#tabTooltip');
+        if (tooltip && !tooltip.hidden) { hideTabTooltip(); event.preventDefault(); }
+        return;
+      }
       case 'Enter': {
         // UX-04 hook: the transport listens for `tabseek` and seeks to detail.t (capture seconds)
         const ev = tabEventList[tabCursorIndex];
@@ -414,8 +418,12 @@ function wireTabUi(container) {
       default: return;
     }
     event.preventDefault();
-    setTabCursor(Math.max(0, Math.min(tabEventList.length - 1, next)));
+    const from = tabCursorIndex;
+    const to = Math.max(0, Math.min(tabEventList.length - 1, next));
+    setTabCursor(to);
+    if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) extendTabLoop(from, to); // §7.2
   });
+  container.addEventListener('blur', () => { tabLoopAnchorT = null; });
 }
 
 function renderTable(notes, instrument) {
@@ -457,9 +465,9 @@ function buildPluckNoise(ctx) {
   return buffer;
 }
 
-function registerSource(source) {
-  activeSources.add(source);
-  source.addEventListener('ended', () => activeSources.delete(source), { once: true });
+/** Collects a scheduled node for the transport, tagged with its start time (see trackVoiceSource). */
+function registerSource(source, when) {
+  trackVoiceSource(voiceSourceSink, source, when);
 }
 
 function scheduleGuitarNote(note, when, sourceWindowEndSeconds) {
@@ -518,7 +526,7 @@ function scheduleGuitarNote(note, when, sourceWindowEndSeconds) {
 
   oscillator.start(when);
   oscillator.stop(when + audibleDuration + 0.02);
-  registerSource(oscillator);
+  registerSource(oscillator, when);
 
   if (pluckNoiseBuffer) {
     const noise = audioContext.createBufferSource();
@@ -536,7 +544,7 @@ function scheduleGuitarNote(note, when, sourceWindowEndSeconds) {
     noiseGain.connect(panner);
     noise.start(when);
     noise.stop(when + 0.04 / playbackRate);
-    registerSource(noise);
+    registerSource(noise, when);
   }
 }
 
@@ -561,7 +569,7 @@ function scheduleFluteNote(note, when, sourceWindowEndSeconds) {
   gain.connect(masterGain);
   oscillator.start(when);
   oscillator.stop(when + audibleDuration + 0.02);
-  registerSource(oscillator);
+  registerSource(oscillator, when);
 }
 
 function scheduleSynthNote(note, when, sourceWindowEndSeconds) {
@@ -569,140 +577,925 @@ function scheduleSynthNote(note, when, sourceWindowEndSeconds) {
   else scheduleFluteNote(note, when, sourceWindowEndSeconds);
 }
 
-function updatePlaybackUi() {
-  if (!audioContext || !playbackSourceDuration) return;
-  const wallElapsed = Math.max(0, audioContext.currentTime - playbackStartedAt);
-  const sourceElapsed = Math.min(playbackSourceDuration, wallElapsed * playbackRate);
-  const pct = playbackSourceDuration > 0 ? (sourceElapsed / playbackSourceDuration) * 100 : 0;
-  const rateLabel = playbackRate === 1 ? '' : ` · ${playbackRate.toFixed(2)}×`;
-  document.querySelector('#playbackClock').textContent = `${sourceElapsed.toFixed(1)}s / ${playbackSourceDuration.toFixed(1)}s${rateLabel}`;
-  document.querySelector('#playbackProgress').style.width = `${pct}%`;
 
-  document.querySelectorAll('#notesBody tr.playing').forEach(row => row.classList.remove('playing'));
-  const nearby = [...document.querySelectorAll('#notesBody tr[data-start]')]
-    .find(row => Math.abs(Number(row.dataset.start) - sourceElapsed) < 0.08);
-  nearby?.classList.add('playing');
-  tabHighlightAt(sourceElapsed); // §2.8 active notes on the TAB
+// ---------------------------------------------------------------------------
+// Transcription voices (§3.6 / §4.2). One interface:
+//   render(ctx, destination, notes, fromSec, toSec, rate, ctxStartTime, options) -> AudioScheduledSourceNode[]
+// Each note in [fromSec, toSec) plays at ctxStartTime + (note.start - fromSec) / rate.
+// `notes` is the transport's sorted list of playable notes. Every returned node carries
+// `ymnStartAt` (its ctx start time) so a drift re-schedule can keep notes that already sound.
+//   chunked: the transport calls render for successive look-ahead windows (cheap per call).
+//   continuous: one long node (violin legato); a re-schedule restarts it instead of splicing.
+// clean-playback.js registers the test voices; the select lives in the "Test playback" panel.
+// ---------------------------------------------------------------------------
 
-  if (sourceElapsed >= playbackSourceDuration - 0.001) stopPlayback(true);
+const transcriptionVoices = new Map();
+
+function trackVoiceSource(list, node, when) {
+  if (!node) return;
+  node.ymnStartAt = when;
+  if (Array.isArray(list)) list.push(node);
 }
 
-function scheduleAhead() {
-  if (!audioContext) return;
-  const wallElapsed = Math.max(0, audioContext.currentTime - playbackStartedAt);
-  const sourceElapsed = wallElapsed * playbackRate;
-  const sourceHorizon = sourceElapsed + LOOKAHEAD_SECONDS * playbackRate;
+function registerTranscriptionVoice(voice) {
+  if (!voice?.id || typeof voice.render !== 'function') return;
+  transcriptionVoices.set(voice.id, voice);
+  refreshVoiceSelect();
+}
 
-  while (nextNoteIndex < playbackNotes.length && playbackNotes[nextNoteIndex].start <= sourceHorizon) {
-    const note = playbackNotes[nextNoteIndex++];
-    const when = playbackStartedAt + note.start / playbackRate;
-    if (when >= audioContext.currentTime - 0.03) scheduleSynthNote(note, Math.max(when, audioContext.currentTime), playbackSourceDuration);
+/** Default voice: the detected-notes guitar (or flute) synth, scheduled in look-ahead chunks. */
+function renderDetectedVoice(ctx, destination, notes, fromSec, toSec, rate, ctxStartTime, options = {}) {
+  audioContext = ctx;
+  playbackRate = rate;
+  if (detectedVoiceContext !== ctx) {
+    detectedVoiceContext = ctx;
+    guitarWave = result?.instrument === 'guitar' ? buildGuitarWave(ctx) : null;
+    pluckNoiseBuffer = result?.instrument === 'guitar' ? buildPluckNoise(ctx) : null;
+  }
+  if (detectedVoiceDestination !== destination) {
+    detectedVoiceDestination = destination;
+    masterGain = audioContext.createGain();
+    masterGain.gain.setValueAtTime(result?.instrument === 'guitar' ? 1.28 : 1.12, audioContext.currentTime);
+    const playbackCompressor = audioContext.createDynamicsCompressor();
+    playbackCompressor.threshold.setValueAtTime(-16, audioContext.currentTime);
+    playbackCompressor.knee.setValueAtTime(18, audioContext.currentTime);
+    playbackCompressor.ratio.setValueAtTime(4, audioContext.currentTime);
+    playbackCompressor.attack.setValueAtTime(0.003, audioContext.currentTime);
+    playbackCompressor.release.setValueAtTime(0.18, audioContext.currentTime);
+    masterGain.connect(playbackCompressor);
+    playbackCompressor.connect(destination);
+  }
+  const out = [];
+  voiceSourceSink = out;
+  const windowEnd = Number.isFinite(options.playEnd) ? options.playEnd : toSec;
+  const now = ctx.currentTime;
+  try {
+    for (let i = TransportCore.lowerBound(notes, fromSec); i < notes.length; i++) {
+      const note = notes[i];
+      if (note.start >= toSec) break;
+      const when = ctxStartTime + (note.start - fromSec) / rate;
+      if (when >= now - TransportCore.CONSTANTS.LATE_NOTE_SKIP_SECONDS) scheduleSynthNote(note, Math.max(when, now), windowEnd);
+    }
+  } finally {
+    voiceSourceSink = null;
+  }
+  return out;
+}
+
+
+// ---------------------------------------------------------------------------
+// Transport (UX-04, docs/UX_SPEC.md §3). Maths in transport-core.js (window.TransportCore).
+//
+// Sync design (§3.6): one AudioContext. The captured audio plays through an HTMLAudioElement
+// (blob URL, preservesPitch) -> MediaElementSource -> gainOriginal -> destination and is the
+// master clock whenever it plays (Original / Both). After play() + seek settle, the pair
+// (ctx.currentTime, audio.currentTime) is the anchor; every synth note is scheduled at
+// anchor.ctxT + (note.start - anchor.mediaT) / rate. Every 250 ms the drift between the media
+// clock and the anchor's projection is measured; over 30 ms (5 ms on the first check after a new
+// anchor, to absorb a stale currentTime read right after play()) the not-yet-started synth notes
+// are dropped and re-scheduled against a fresh anchor (notes already sounding ring on).
+// Transcription only: no media element, the ctx clock is the master (mediaT = t0).
+// ---------------------------------------------------------------------------
+
+const TC = TransportCore;
+const TRANSPORT_LOOKAHEAD_SECONDS = 1.5; // ctx seconds scheduled ahead for chunked voices (survives 1 s background timer throttling)
+const TRANSPORT_TICK_MS = 100;
+const TRANSPORT_START_LATENCY = 0.03; // ctx-clock start offset so the first notes are not late
+const TRANSPORT_RETIRE_MS = 3000; // a bus replaced by a drift re-schedule is detached after its tails ring out
+const SYNC_CHECK = (() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    return q.get('synccheck') === '1' || q.get('syncdebug') === '1';
+  } catch { return false; }
+})();
+
+const transport = {
+  wired: false,
+  state: 'loading', // loading | ready | playing | paused | ended
+  duration: 0,
+  position: 0,
+  rate: TC.CONSTANTS.SPEED_DEFAULT,
+  source: null,
+  voiceId: 'guitar',
+  loop: null,
+  pendingLoopStart: null,
+  hasAudio: false,
+  hasNotes: false,
+  notes: [],
+  beatTimes: null,
+  quarterTimes: null,
+  ctx: null,
+  gainOriginal: null,
+  gainTranscription: null,
+  audio: null,
+  audioUrl: null,
+  mediaNode: null,
+  clock: 'ctx', // 'media' | 'ctx'
+  anchor: null, // { ctxT, mediaT, rate } while playing; null while a start is settling
+  epoch: null, // { bus, sources, voice, playEnd, scheduledUntil }
+  startToken: 0,
+  lastPos: 0,
+  tickTimer: null,
+  driftTimer: null,
+  raf: 0,
+  playheadLine: -1,
+  followPausedUntil: 0,
+  programmaticScrollUntil: 0,
+  sync: null,
+};
+
+const $ = sel => document.querySelector(sel);
+
+// Default voice (§4.2 "Guitar (default)"); registered here, after `transport` exists, because
+// registering refreshes the select, which reads transport.voiceId.
+registerTranscriptionVoice({ id: 'guitar', label: 'Guitar', chunked: true, render: renderDetectedVoice });
+
+function transportNow() {
+  if (transport.state !== 'playing' || !transport.anchor || !transport.ctx) return transport.position;
+  return Math.max(0, TC.mediaAt(transport.anchor, transport.ctx.currentTime));
+}
+
+function transportVoice() {
+  return transcriptionVoices.get(transport.voiceId) || transcriptionVoices.get('guitar');
+}
+
+// ------------------------------------------------------------------ audio graph
+
+function ensureAudioGraph() {
+  if (!transport.ctx) {
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    transport.ctx = ctx;
+    transport.gainTranscription = ctx.createGain();
+    transport.gainTranscription.connect(ctx.destination);
+    if (transport.audio) {
+      transport.mediaNode = ctx.createMediaElementSource(transport.audio); // §3.6.1
+      transport.gainOriginal = ctx.createGain();
+      transport.mediaNode.connect(transport.gainOriginal);
+      transport.gainOriginal.connect(ctx.destination);
+    }
+  }
+  if (transport.ctx.state === 'suspended') void transport.ctx.resume();
+  return transport.ctx;
+}
+
+function waitForMediaEvent(audio, type, timeoutMs) {
+  return new Promise(resolve => {
+    const done = ok => { clearTimeout(timer); audio.removeEventListener(type, onEvent); resolve(ok); };
+    const onEvent = () => done(true);
+    const timer = setTimeout(() => done(false), timeoutMs);
+    audio.addEventListener(type, onEvent);
+  });
+}
+
+/** Drops every synth node of the current pass. immediate: also silence notes that already sound. */
+function stopSynth({ immediate = true } = {}) {
+  const epoch = transport.epoch;
+  transport.epoch = null;
+  if (!epoch) return;
+  const now = transport.ctx ? transport.ctx.currentTime : 0;
+  for (const node of epoch.sources) {
+    if (!immediate && node.ymnStartAt <= now + 0.002) continue; // already sounding: let it ring
+    try { node.stop(); } catch {}
+  }
+  if (transport.sync) transport.sync.pending = transport.sync.pending.filter(p => p.epoch !== epoch);
+  retireBus(epoch.bus, immediate ? 40 : TRANSPORT_RETIRE_MS);
+}
+
+function retireBus(bus, afterMs) {
+  if (!bus || !transport.ctx) return;
+  try {
+    const t = transport.ctx.currentTime;
+    if (afterMs <= 100) { bus.gain.setValueAtTime(bus.gain.value, t); bus.gain.linearRampToValueAtTime(0, t + 0.01); }
+  } catch {}
+  setTimeout(() => { try { bus.disconnect(); } catch {} }, afterMs);
+}
+
+/** Starts scheduling the selected voice from media time `from` under the current anchor. */
+function beginSynthEpoch(from) {
+  if (!TC.sourceUsesSynth(transport.source) || !transport.hasNotes || !transport.anchor) return;
+  const ctx = transport.ctx;
+  const bus = ctx.createGain();
+  bus.connect(transport.gainTranscription);
+  const voice = transportVoice();
+  transport.epoch = {
+    bus, voice, sources: [],
+    anchor: transport.anchor,
+    playEnd: TC.playWindowEnd(from, transport.loop, transport.duration),
+    scheduledUntil: from,
+  };
+  if (voice.chunked) scheduleAhead();
+  else renderWindow(from, transport.epoch.playEnd);
+}
+
+function renderWindow(from, to) {
+  const epoch = transport.epoch;
+  if (!epoch || to <= from) return;
+  const ctx = transport.ctx;
+  const ctxStartTime = TC.noteWhen(epoch.anchor, from);
+  let nodes = [];
+  try {
+    nodes = epoch.voice.render(ctx, epoch.bus, transport.notes, from, to, epoch.anchor.rate, ctxStartTime, {
+      playEnd: epoch.playEnd, instrument: result?.instrument,
+    }) || [];
+  } catch (error) {
+    console.warn('Transcription voice failed', epoch.voice.id, error);
+  }
+  epoch.sources.push(...nodes);
+  epoch.scheduledUntil = Math.max(epoch.scheduledUntil, to);
+  if (transport.sync && transport.clock === 'media') {
+    for (const item of TC.scheduleWindow(transport.notes, from, to, epoch.anchor, ctx.currentTime)) {
+      transport.sync.pending.push({ epoch, start: item.note.start, when: item.when });
+    }
+    transport.sync.pending.sort((a, b) => a.when - b.when);
   }
 }
 
-async function startPlayback(seconds = null, rate = 1) {
-  if (!result?.notes?.length) return;
-  await stopPlayback(false);
+/** Chunked voices: keep TRANSPORT_LOOKAHEAD_SECONDS of ctx time scheduled. */
+function scheduleAhead() {
+  const epoch = transport.epoch;
+  if (!epoch || !epoch.voice.chunked || !transport.ctx) return;
+  const horizon = TC.mediaAt(epoch.anchor, transport.ctx.currentTime + TRANSPORT_LOOKAHEAD_SECONDS);
+  const to = Math.min(epoch.playEnd, horizon);
+  if (to > epoch.scheduledUntil + 1e-6) renderWindow(epoch.scheduledUntil, to);
+}
 
-  playbackRate = Math.max(0.5, Math.min(1.25, rate));
-  playbackSourceDuration = Math.max(0.1, Math.min(seconds ?? result.duration_seconds, result.duration_seconds));
-  playbackNotes = result.notes
-    .filter(note => Number.isFinite(note.start) && Number.isFinite(note.midi) && note.start < playbackSourceDuration)
-    .sort((a, b) => a.start - b.start || a.midi - b.midi);
+// ------------------------------------------------------------------ play / pause / seek
 
-  if (!playbackNotes.length) {
-    document.querySelector('#playbackStatus').textContent = 'No notes found in this playback window.';
+/**
+ * §3.6.2 / §3.6.5: (re)start playback at capture time t with the current source, rate and voice.
+ * Every seek, source change and loop wrap goes through here.
+ */
+async function transportPlayFrom(t) {
+  if (!transport.source) return;
+  const token = ++transport.startToken;
+  stopSynth({ immediate: true });
+  const ctx = ensureAudioGraph();
+  let from = TC.clampSeek(t, transport.duration);
+  if (from >= transport.duration - 0.01) from = TC.restartPosition(transport.loop);
+  transport.position = from;
+  transport.lastPos = from;
+  transport.anchor = null;
+  const wasPlaying = transport.state === 'playing';
+  setTransportState('playing', { announce: !wasPlaying });
+  const rate = transport.rate;
+
+  if (TC.sourceUsesMedia(transport.source) && transport.audio) {
+    const audio = transport.audio;
+    audio.preservesPitch = true;
+    audio.playbackRate = rate;
+    if (transport.gainOriginal) transport.gainOriginal.gain.value = 1;
+    // a source / rate change while the media plays keeps its clock: no seek, no gap
+    const continuing = !audio.paused && Math.abs(audio.currentTime - from) < 0.05;
+    if (!continuing) {
+      if (Math.abs(audio.currentTime - from) > 0.002) {
+        const seeked = waitForMediaEvent(audio, 'seeked', 2000);
+        audio.currentTime = from;
+        await seeked;
+      }
+      if (token !== transport.startToken) return;
+      if (audio.paused) {
+        try { await audio.play(); } catch (error) {
+          if (token !== transport.startToken) return;
+          console.warn('Original audio could not start', error);
+          transport.position = from;
+          setTransportState('paused', { announce: false });
+          tabAnnounce(`Could not play the captured audio: ${error?.message || error}`);
+          return;
+        }
+      }
+    }
+    if (ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
+    if (token !== transport.startToken) return;
+    transport.clock = 'media';
+    transport.anchor = { ctxT: ctx.currentTime, mediaT: audio.currentTime, rate }; // §3.6.2 the pair
+  } else {
+    if (transport.audio && !transport.audio.paused) transport.audio.pause();
+    if (ctx.state !== 'running') { try { await ctx.resume(); } catch {} }
+    if (token !== transport.startToken) return;
+    transport.clock = 'ctx'; // §3.6.4
+    transport.anchor = { ctxT: ctx.currentTime + TRANSPORT_START_LATENCY, mediaT: from, rate };
+  }
+  transport.lastPos = transport.anchor.mediaT;
+  beginSynthEpoch(transport.anchor.mediaT);
+  startTransportTimers();
+  if (transport.sync && !wasPlaying) transport.sync.runStartedAt = performance.now();
+}
+
+function transportPause({ announce = true } = {}) {
+  if (transport.state !== 'playing') return;
+  transport.position = transportNow();
+  transport.startToken++;
+  stopTransportTimers();
+  stopSynth({ immediate: true });
+  if (transport.audio && !transport.audio.paused) transport.audio.pause();
+  transport.anchor = null;
+  reportSync('pause');
+  setTransportState('paused', { announce });
+}
+
+function transportFinish() {
+  transport.startToken++;
+  stopTransportTimers();
+  stopSynth({ immediate: false });
+  if (transport.audio && !transport.audio.paused) transport.audio.pause();
+  transport.anchor = null;
+  transport.position = transport.duration;
+  reportSync('finished');
+  setTransportState('ended');
+}
+
+function transportTogglePlay() {
+  if (!transport.source || transport.state === 'loading') return;
+  if (transport.state === 'playing') { transportPause(); return; }
+  // §3.2 Ended: next Play starts at 0 or the loop start
+  const from = transport.state === 'ended' ? TC.restartPosition(transport.loop) : transport.position;
+  if (transport.sync) resetSyncRun();
+  void transportPlayFrom(from);
+}
+
+/** §3.1 Stop: pause and go back to the loop start (or 0:00). */
+function transportStop() {
+  const target = TC.restartPosition(transport.loop);
+  if (transport.state === 'playing') transportPause({ announce: false });
+  transport.position = target;
+  tabHighlightAt(null);
+  setTransportState(transport.state === 'loading' ? 'loading' : target > 0 ? 'paused' : 'ready', { announce: false });
+  tabAnnounce(`Stopped at ${TC.formatClock(target)}`);
+}
+
+function transportSeek(t) {
+  if (transport.state === 'loading' || !transport.source) return;
+  const target = TC.clampSeek(t, transport.duration);
+  if (transport.state === 'playing') { void transportPlayFrom(target); return; }
+  transport.position = target;
+  if (transport.state === 'ended' || transport.state === 'ready') setTransportState(target > 0 ? 'paused' : 'ready', { announce: false });
+  else renderTransport();
+  tabHighlightAt(target);
+  updatePlayhead(target, { follow: false });
+}
+
+function transportSetRate(rate) {
+  const r = TC.clampSpeed(rate);
+  if (r === transport.rate) { renderTransport(); return; }
+  transport.rate = r;
+  if (transport.state === 'playing' && transport.anchor) {
+    // §3.2 a change applies within 100 ms without stopping: re-anchor at the current position
+    const ctx = transport.ctx;
+    stopSynth({ immediate: true });
+    if (transport.clock === 'media' && transport.audio) {
+      transport.audio.playbackRate = r;
+      transport.anchor = { ctxT: ctx.currentTime, mediaT: transport.audio.currentTime, rate: r };
+    } else {
+      const pos = transportNow();
+      transport.anchor = { ctxT: ctx.currentTime + 0.005, mediaT: pos, rate: r };
+    }
+    beginSynthEpoch(transport.anchor.mediaT);
+  }
+  renderTransport();
+  if (transport.state === 'playing') announcePlaying();
+  else tabAnnounce(`Speed ${TC.formatRate(r)}`);
+}
+
+function transportSetSource(source) {
+  const avail = TC.sourceAvailability(transport.hasAudio, transport.hasNotes);
+  if (!avail[source] || source === transport.source) { renderTransport(); return; }
+  transport.source = source;
+  if (transport.state === 'playing') {
+    void transportPlayFrom(transportNow());
+    announcePlaying();
+  } else {
+    tabAnnounce(`Source: ${TC.SOURCE_LABELS[source]}`);
+  }
+  renderTransport();
+}
+
+function transportSetVoice(id) {
+  if (!transcriptionVoices.has(id)) return;
+  transport.voiceId = id;
+  if (transport.state === 'playing' && transport.anchor && TC.sourceUsesSynth(transport.source)) {
+    const pos = transportNow();
+    stopSynth({ immediate: true });
+    beginSynthEpoch(pos);
+  }
+}
+
+/** §3.4 set / change / clear the loop. A new or re-enabled loop outside the playhead jumps to its start. */
+function transportSetLoop(loop, { announce = true, jump = true } = {}) {
+  transport.loop = loop ? TC.clampLoop(loop, transport.duration) : null;
+  transport.pendingLoopStart = null;
+  renderLoopBands();
+  if (transport.state === 'playing' && transport.anchor) {
+    const pos = transportNow();
+    const target = jump ? TC.seekForLoop(pos, transport.loop) : null;
+    if (target !== null) void transportPlayFrom(target);
+    else if (transport.epoch) { // the new loop end bounds the schedule
+      stopSynth({ immediate: !!transport.epoch.voice.continuous });
+      beginSynthEpoch(pos);
+    }
+  } else if (jump) {
+    const target = TC.seekForLoop(transport.position, transport.loop);
+    if (target !== null) transportSeek(target);
+  }
+  renderTransport();
+  if (!announce) return;
+  if (!transport.loop) tabAnnounce('Loop cleared');
+  else tabAnnounce(`Loop ${transport.loop.on ? 'on' : 'off'}, ${TC.formatLoop(transport.loop)}`);
+}
+
+function transportToggleLoop() {
+  if (!transport.loop) return;
+  transportSetLoop({ ...transport.loop, on: !transport.loop.on });
+}
+
+function transportLoopPoint(which) {
+  const next = TC.setLoopPoint({ loop: transport.loop, pendingStart: transport.pendingLoopStart }, which, transportNow(), transport.duration);
+  if (next.loop) transportSetLoop(next.loop, { jump: false });
+  else {
+    transport.pendingLoopStart = next.pendingStart;
+    tabAnnounce(`Loop start set at ${TC.formatTime(next.pendingStart)}. Press B to set the end.`);
+  }
+}
+
+// ------------------------------------------------------------------ timers, drift, frame loop
+
+function startTransportTimers() {
+  stopTransportTimers();
+  transport.tickTimer = setInterval(transportTick, TRANSPORT_TICK_MS);
+  if (transport.clock === 'media') transport.driftTimer = setInterval(checkDrift, TC.CONSTANTS.DRIFT_CHECK_MS);
+  if (transport.sync && transport.clock === 'media') transport.sync.timer = setInterval(sampleSync, 5);
+  transport.raf = requestAnimationFrame(transportFrame);
+}
+
+function stopTransportTimers() {
+  clearInterval(transport.tickTimer);
+  clearInterval(transport.driftTimer);
+  if (transport.sync) clearInterval(transport.sync.timer);
+  cancelAnimationFrame(transport.raf);
+  transport.tickTimer = transport.driftTimer = null;
+  transport.raf = 0;
+}
+
+/** Background-safe tick: scheduling plus the wrap / end checks (rAF stops in hidden tabs). */
+function transportTick() {
+  scheduleAhead();
+  checkWrapOrEnd();
+}
+
+function transportFrame() {
+  if (transport.state !== 'playing') return;
+  checkWrapOrEnd();
+  if (transport.state !== 'playing') return;
+  const pos = transportNow();
+  renderTime(pos);
+  tabHighlightAt(pos); // §2.8
+  updatePlayhead(pos, { follow: true });
+  transport.raf = requestAnimationFrame(transportFrame);
+}
+
+function checkWrapOrEnd() {
+  if (transport.state !== 'playing' || !transport.anchor) return;
+  const pos = transportNow();
+  if (TC.shouldWrap(transport.lastPos, pos, transport.loop)) { // §3.4 loop wrap
+    transport.lastPos = transport.loop.start;
+    if (transport.sync) reportSync('loop wrap', { quiet: true });
+    void transportPlayFrom(transport.loop.start);
     return;
   }
-
-  audioContext = new AudioContext();
-  await audioContext.resume();
-  masterGain = audioContext.createGain();
-  masterGain.gain.setValueAtTime(result?.instrument === 'guitar' ? 1.28 : 1.12, audioContext.currentTime);
-  const playbackCompressor = audioContext.createDynamicsCompressor();
-  playbackCompressor.threshold.setValueAtTime(-16, audioContext.currentTime);
-  playbackCompressor.knee.setValueAtTime(18, audioContext.currentTime);
-  playbackCompressor.ratio.setValueAtTime(4, audioContext.currentTime);
-  playbackCompressor.attack.setValueAtTime(0.003, audioContext.currentTime);
-  playbackCompressor.release.setValueAtTime(0.18, audioContext.currentTime);
-  masterGain.connect(playbackCompressor);
-  playbackCompressor.connect(audioContext.destination);
-  guitarWave = result?.instrument === 'guitar' ? buildGuitarWave(audioContext) : null;
-  pluckNoiseBuffer = result?.instrument === 'guitar' ? buildPluckNoise(audioContext) : null;
-
-  nextNoteIndex = 0;
-  playbackStartedAt = audioContext.currentTime + 0.08;
-  const windowLabel = seconds ? `first ${Math.round(playbackSourceDuration)} seconds` : 'full transcription';
-  const rateLabel = playbackRate === 1 ? '' : ` at ${playbackRate.toFixed(2)}× speed`;
-  document.querySelector('#playbackStatus').textContent = `Playing ${windowLabel}${rateLabel} with guitar-like plucked tones…`;
-  ['playTen','playTenSlow','playAll'].forEach(id => { const b = document.querySelector(`#${id}`); if (b) b.disabled = true; });
-  document.querySelector('#stopPlayback').disabled = false;
-  document.querySelector('#playbackProgress').style.width = '0%';
-
-  scheduleAhead();
-  schedulerTimer = setInterval(scheduleAhead, SCHEDULER_INTERVAL_MS);
-  uiTimer = setInterval(updatePlaybackUi, 100);
+  transport.lastPos = pos;
+  if (pos >= transport.duration - 0.005) transportFinish();
 }
 
-async function stopPlayback(completed = false) {
-  if (schedulerTimer) clearInterval(schedulerTimer);
-  if (uiTimer) clearInterval(uiTimer);
-  schedulerTimer = null;
-  uiTimer = null;
+/** §3.6.3 every 250 ms: media clock vs the anchor's projection; re-schedule over 30 ms. */
+function checkDrift() {
+  if (transport.state !== 'playing' || transport.clock !== 'media' || !transport.anchor || !transport.audio) return;
+  const ctx = transport.ctx;
+  const mediaNow = transport.audio.currentTime;
+  const ctxNow = ctx.currentTime;
+  const drift = TC.driftOf(transport.anchor, mediaNow, ctxNow);
+  if (transport.sync) transport.sync.drifts.push(drift);
+  const limit = TC.driftLimit(transport.anchor.settled);
+  transport.anchor.settled = true;
+  if (!TC.needsReschedule(drift, limit)) return;
+  // Small drift: notes the old anchor already started (media time < its view of now) ring on and
+  // the rest move to the new anchor, so nothing is cut or played twice. Large drift (a media
+  // stall or jump) or a continuous voice: restart the synth at the media position.
+  const cursor = TC.mediaAt(transport.anchor, ctxNow);
+  const voice = transport.epoch?.voice;
+  const restart = !!voice?.continuous || Math.abs(drift) > 0.5;
+  stopSynth({ immediate: restart });
+  transport.anchor = { ctxT: ctxNow, mediaT: mediaNow, rate: transport.anchor.rate, settled: true };
+  if (transport.sync) transport.sync.reschedules += 1;
+  beginSynthEpoch(restart ? mediaNow : cursor);
+}
 
-  activeSources.forEach(source => {
-    try { source.stop(); } catch {}
+// ------------------------------------------------------------------ ?synccheck=1 (§3.6.6)
+
+function resetSyncRun() {
+  if (!transport.sync) return;
+  Object.assign(transport.sync, { errors: [], drifts: [], reschedules: 0, pending: [], lastReport: performance.now() });
+}
+
+/** For each scheduled note: note.start − audio.currentTime, measured at its `when` (late sampling compensated). */
+function sampleSync() {
+  const s = transport.sync;
+  if (!s || transport.state !== 'playing' || transport.clock !== 'media' || !transport.audio) return;
+  const ctxNow = transport.ctx.currentTime;
+  const mediaNow = transport.audio.currentTime;
+  const rate = transport.anchor?.rate || transport.rate;
+  let n = 0;
+  while (n < s.pending.length && s.pending[n].when <= ctxNow) {
+    const p = s.pending[n++];
+    const late = ctxNow - p.when;
+    if (late > 0.05) continue; // sampled too late (timer throttled): not a fair measurement
+    s.errors.push(p.start - (mediaNow - late * rate));
+  }
+  if (n) s.pending.splice(0, n);
+  if (performance.now() - s.lastReport > 10000) reportSync('progress', { quiet: true });
+}
+
+function reportSync(reason, { quiet = false } = {}) {
+  const s = transport.sync;
+  if (!s) return;
+  s.lastReport = performance.now();
+  const notes = TC.syncStats(s.errors);
+  const drift = TC.syncStats(s.drifts);
+  const report = {
+    reason, source: transport.source, voice: transport.voiceId, rate: transport.rate,
+    notes: notes.n, noteErrorP50Ms: notes.p50Ms, noteErrorP95Ms: notes.p95Ms, noteErrorMaxMs: notes.maxMs,
+    targetP95Under50ms: notes.within50msP95, targetMaxUnder80ms: notes.within80msMax,
+    driftChecks: drift.n, driftP50Ms: drift.p50Ms, driftP95Ms: drift.p95Ms, driftMaxMs: drift.maxMs,
+    reschedules: s.reschedules,
+  };
+  s.last = report;
+  (quiet ? console.debug : console.info)('[synccheck]', JSON.stringify(report));
+}
+
+if (SYNC_CHECK) {
+  transport.sync = { errors: [], drifts: [], reschedules: 0, pending: [], timer: null, lastReport: 0, last: null };
+  window.transportSyncReport = () => { reportSync('manual'); return transport.sync.last; };
+}
+
+// ------------------------------------------------------------------ rendering
+
+function setTransportState(state, { announce = true } = {}) {
+  transport.state = state;
+  renderTransport();
+  if (state !== 'playing') {
+    renderTime(transport.position);
+    updatePlayhead(transport.position, { follow: false });
+    if (state === 'ready') tabHighlightAt(null);
+  }
+  if (!announce) return;
+  if (state === 'playing') announcePlaying();
+  else if (state === 'paused') tabAnnounce(`Paused at ${TC.formatClock(transport.position)}`);
+  else if (state === 'ended') tabAnnounce('Finished');
+}
+
+function announcePlaying() {
+  tabAnnounce(`Playing ${TC.SOURCE_LABELS[transport.source] || ''} at ${TC.formatRate(transport.rate)}`);
+}
+
+function renderTime(pos) {
+  const out = $('#transportTime');
+  if (out) out.textContent = TC.formatReadout(pos, transport.duration);
+}
+
+function renderTransport() {
+  const loading = transport.state === 'loading' || !transport.source;
+  const playing = transport.state === 'playing';
+  const play = $('#transportPlay');
+  if (!play) return;
+  play.disabled = loading;
+  play.setAttribute('aria-label', playing ? 'Pause' : 'Play'); // §3.1
+  play.querySelector('.transportIcon').textContent = playing ? '❚❚' : '▶';
+  $('#transportStop').disabled = loading || TC.stopDisabled(playing, transport.position, transport.loop);
+
+  const avail = TC.sourceAvailability(transport.hasAudio, transport.hasNotes);
+  document.querySelectorAll('input[name="transportSource"]').forEach(input => {
+    const enabled = !loading && avail[input.value];
+    input.disabled = !enabled;
+    input.checked = input.value === transport.source;
+    const label = input.closest('label');
+    const why = input.value !== 'transcription' && !transport.hasAudio ? TC.NO_AUDIO_TITLE
+      : input.value !== 'original' && !transport.hasNotes ? 'No notes were detected in this capture.' : '';
+    if (label) label.title = enabled ? '' : why;
   });
-  activeSources.clear();
 
-  if (audioContext) {
-    try { await audioContext.close(); } catch {}
-  }
-  audioContext = null;
-  masterGain = null;
-  guitarWave = null;
-  pluckNoiseBuffer = null;
-  playbackNotes = [];
-  nextNoteIndex = 0;
+  const speed = $('#transportSpeed');
+  speed.disabled = loading;
+  speed.value = String(transport.rate);
+  speed.setAttribute('aria-valuetext', TC.formatRate(transport.rate));
+  $('#transportSpeedText').textContent = TC.formatRate(transport.rate);
 
-  ['playTen','playTenSlow','playAll'].forEach(id => { const b = document.querySelector(`#${id}`); if (b) b.disabled = false; });
-  const stop = document.querySelector('#stopPlayback');
-  if (stop) stop.disabled = true;
+  const loopBtn = $('#transportLoop');
+  const hasLoop = !!transport.loop;
+  loopBtn.disabled = loading || !hasLoop;
+  loopBtn.setAttribute('aria-pressed', hasLoop && transport.loop.on ? 'true' : 'false');
+  $('#transportLoopClear').disabled = loading || !hasLoop;
+  $('#transportLoopText').textContent = hasLoop ? TC.formatLoop(transport.loop) : 'Drag on the TAB';
+  $('#transport').dataset.state = transport.state;
+}
 
-  document.querySelectorAll('#notesBody tr.playing').forEach(row => row.classList.remove('playing'));
-  tabHighlightAt(null);
-  if (completed) {
-    document.querySelector('#playbackStatus').textContent = 'Playback finished. Compare what you heard with the original sample.';
-    document.querySelector('#playbackProgress').style.width = '100%';
-  } else if (result) {
-    document.querySelector('#playbackStatus').textContent = 'Ready to play.';
-    document.querySelector('#playbackClock').textContent = '0.0s';
-    document.querySelector('#playbackProgress').style.width = '0%';
+// ------------------------------------------------------------------ TAB: playhead, loop bands, follow (§3.3, §3.4)
+
+function lineIndexAt(t) {
+  const lines = tabLayout?.lines || [];
+  if (!lines.length) return -1;
+  let lo = 0; let hi = lines.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (lines[mid].start <= t + 1e-9) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+
+function lineSvg(index) {
+  return document.querySelector(`#tabLines svg.tabLine[data-line="${index}"]`);
+}
+
+function updatePlayhead(t, { follow }) {
+  const lines = tabLayout?.lines || [];
+  const old = document.querySelector('#tabLines .tabPlayhead');
+  const visible = lines.length && (transport.state === 'playing' || transport.state === 'paused' || transport.state === 'ended' || t > 0);
+  if (!visible) { old?.remove(); transport.playheadLine = -1; return; }
+  const index = lineIndexAt(t);
+  const line = lines[index];
+  const svg = lineSvg(index);
+  if (!line || !svg) return;
+  const g = tabLayout.geometry;
+  const x = Math.round(TabLayout.timeToX(line, Math.min(t, line.end), tabLayout) * 10) / 10;
+  let node = old;
+  if (!node) node = el('line', { class: 'tabPlayhead', 'aria-hidden': 'true' });
+  if (node.parentNode !== svg) svg.append(node);
+  node.setAttribute('x1', x); node.setAttribute('x2', x);
+  node.setAttribute('y1', g.staffTop - 6); node.setAttribute('y2', g.rhythmY2); // §3.3 6 px above string 1 to the rhythm row bottom
+  if (index !== transport.playheadLine) {
+    transport.playheadLine = index;
+    if (follow) followLine(svg);
   }
 }
 
-function originalSampleUrl() {
-  if (!result?.benchmark?.videoUrl) return null;
-  try {
-    const url = new URL(result.benchmark.videoUrl);
-    const start = Math.max(0, Math.floor(result.benchmark.startSeconds || 0));
-    url.searchParams.set('t', `${start}s`);
-    return url.toString();
-  } catch {
-    return result.benchmark.videoUrl;
+/** §3.3 scroll a line that is not fully visible above the transport bar to 96 px from the top. */
+function followLine(svg) {
+  if (performance.now() < transport.followPausedUntil) return;
+  const rect = svg.getBoundingClientRect();
+  const bar = $('#transport')?.getBoundingClientRect();
+  const bottomLimit = bar ? bar.top : window.innerHeight;
+  if (rect.top >= 0 && rect.bottom <= bottomLimit) return;
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  transport.programmaticScrollUntil = performance.now() + (reduce ? 150 : 1000);
+  window.scrollTo({ top: window.scrollY + rect.top - TC.CONSTANTS.FOLLOW_TOP_PX, behavior: reduce ? 'auto' : 'smooth' });
+}
+
+function pauseFollow() {
+  transport.followPausedUntil = performance.now() + TC.CONSTANTS.FOLLOW_PAUSE_MS;
+}
+
+function renderLoopBands(loop = transport.loop) {
+  document.querySelectorAll('#tabLines .tabLoop').forEach(node => node.remove());
+  if (!loop || !tabLayout?.lines?.length) return;
+  const g = tabLayout.geometry;
+  const y1 = g.staffTop - 6;
+  const h = g.rhythmY2 - y1;
+  for (const line of tabLayout.lines) {
+    if (loop.end <= line.start || loop.start >= line.end) continue;
+    const svg = lineSvg(line.index);
+    if (!svg) continue;
+    const x1 = TabLayout.timeToX(line, Math.max(loop.start, line.start), tabLayout);
+    const x2 = TabLayout.timeToX(line, Math.min(loop.end, line.end), tabLayout);
+    const band = el('rect', { class: `tabLoop tabLoopBand${loop.on ? '' : ' off'}`, x: tabRound(x1), y: y1, width: tabRound(Math.max(1, x2 - x1)), height: h, 'aria-hidden': 'true' });
+    // behind the sustains, knockouts and glyphs; above the strings
+    svg.insertBefore(band, svg.querySelector('.tabSustain, .tabEvent') || null);
+    const handles = el('g', { class: 'tabLoop', 'aria-hidden': 'true' });
+    if (loop.start >= line.start && loop.start < line.end) handles.append(el('rect', { class: 'tabLoopHandle', 'data-handle': 'start', x: tabRound(x1 - 4), y: y1, width: 8, height: h, rx: 2 }));
+    if (loop.end > line.start && loop.end <= line.end + 1e-6) handles.append(el('rect', { class: 'tabLoopHandle', 'data-handle': 'end', x: tabRound(x2 - 4), y: y1, width: 8, height: h, rx: 2 }));
+    if (handles.childNodes.length) svg.append(handles);
   }
+}
+
+/** Called by renderTab after every (re)layout: the line SVGs are new. */
+function transportOnTabRendered() {
+  if (!transport.wired) return;
+  transport.playheadLine = -1;
+  renderLoopBands();
+  updatePlayhead(transportNow(), { follow: false });
+}
+
+function pointerTime(svg, clientX) {
+  const line = tabLayout?.lines?.[Number(svg?.dataset?.line)];
+  if (!line) return null;
+  const rect = svg.getBoundingClientRect();
+  const scale = rect.width > 0 ? tabLayout.width / rect.width : 1;
+  return TabLayout.xToTime(line, (clientX - rect.left) * scale, tabLayout);
+}
+
+function svgAtPoint(x, y) {
+  return document.elementFromPoint(x, y)?.closest?.('#tabLines svg.tabLine') || null;
+}
+
+function dragLoop(drag, t) {
+  const opts = { beatTimes: transport.beatTimes, duration: transport.duration };
+  if (drag.handle && transport.loop) {
+    const fixed = drag.handle === 'start' ? transport.loop.end : transport.loop.start;
+    return TC.loopFromDrag(fixed, t, opts);
+  }
+  return TC.loopFromDrag(drag.t0, t, opts);
+}
+
+/** §2.8 click (< 6 px) seeks; drag (>= 6 px) sets a loop, may cross lines; handles move one end. */
+function wireTabPointer(container) {
+  let drag = null;
+  container.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || transport.state === 'loading' || !transport.source) return;
+    const svg = event.target.closest?.('svg.tabLine');
+    const t0 = pointerTime(svg, event.clientX);
+    if (t0 === null) return;
+    const handle = event.target.closest?.('.tabLoopHandle')?.dataset.handle || null;
+    drag = { id: event.pointerId, x0: event.clientX, y0: event.clientY, t0, handle, moved: false, svg, preview: null };
+    try { container.setPointerCapture(event.pointerId); } catch {}
+  });
+  container.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.x0, event.clientY - drag.y0) < TC.CONSTANTS.DRAG_THRESHOLD_PX) return;
+    drag.moved = true;
+    drag.svg = svgAtPoint(event.clientX, event.clientY) || drag.svg;
+    const t = pointerTime(drag.svg, event.clientX);
+    if (t === null) return;
+    drag.preview = dragLoop(drag, t);
+    if (drag.preview) renderLoopBands(drag.preview);
+  });
+  const end = (event, cancelled) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    try { container.releasePointerCapture(event.pointerId); } catch {}
+    if (cancelled) { renderLoopBands(); return; }
+    if (!d.moved) { transportSeek(d.t0); return; }
+    const svg = svgAtPoint(event.clientX, event.clientY) || d.svg;
+    const t = pointerTime(svg, event.clientX);
+    const loop = t === null ? d.preview : dragLoop(d, t);
+    if (loop) transportSetLoop(loop); // §3.4 setting a loop turns Loop on
+    else renderLoopBands();
+  };
+  container.addEventListener('pointerup', event => end(event, false));
+  container.addEventListener('pointercancel', event => end(event, true));
+  container.addEventListener('tabseek', event => transportSeek(event.detail?.t)); // §7.5 Enter on the TAB cursor
+}
+
+/** §7.2 Shift + ← / → in the TAB: extend a loop selection from the cursor (snapped like a drag). */
+function extendTabLoop(fromIndex, toIndex) {
+  const from = tabEventList[fromIndex];
+  const to = tabEventList[toIndex];
+  if (!from || !to || transport.state === 'loading') return;
+  if (tabLoopAnchorT === null) tabLoopAnchorT = from.t;
+  const loop = TC.loopFromDrag(tabLoopAnchorT, to.t, { beatTimes: transport.beatTimes, duration: transport.duration });
+  if (loop) transportSetLoop(loop, { announce: false, jump: false });
+}
+
+// ------------------------------------------------------------------ keyboard (§3.5)
+
+const SHORTCUT_ACTIONS = {
+  togglePlay: () => transportTogglePlay(),
+  seekBack: () => transportSeek(TC.stepSeekTarget(transportNow(), -1, transport.duration)),
+  seekForward: () => transportSeek(TC.stepSeekTarget(transportNow(), +1, transport.duration)),
+  seekBarBack: () => transportSeek(TC.barSeekTarget(transportNow(), -1, transport.quarterTimes, transport.duration)),
+  seekBarForward: () => transportSeek(TC.barSeekTarget(transportNow(), +1, transport.quarterTimes, transport.duration)),
+  home: () => transportSeek(TC.restartPosition(transport.loop)),
+  sourceOriginal: () => transportSetSource('original'),
+  sourceTranscription: () => transportSetSource('transcription'),
+  sourceBoth: () => transportSetSource('both'),
+  speedDown: () => transportSetRate(TC.stepSpeed(transport.rate, -1)),
+  speedUp: () => transportSetRate(TC.stepSpeed(transport.rate, +1)),
+  loopStart: () => transportLoopPoint('A'),
+  loopEnd: () => transportLoopPoint('B'),
+  loopToggle: () => transportToggleLoop(),
+  loopClear: () => {
+    if (transport.loop || transport.pendingLoopStart !== null) transportSetLoop(null, { jump: false });
+  },
+  help: () => {
+    const dialog = $('#shortcutsDialog');
+    if (dialog && !dialog.open) dialog.showModal();
+  },
+};
+
+function onTransportKeydown(event) {
+  const target = event.target instanceof Element ? event.target : document.body;
+  const action = TC.keyAction({
+    key: event.key, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey,
+    targetTag: target.tagName, targetEditable: target.isContentEditable,
+    inTab: !!target.closest?.('#tabLines'),
+    dialogOpen: !!document.querySelector('dialog[open]'),
+    defaultPrevented: event.defaultPrevented,
+  });
+  if (!action) return;
+  if (action !== 'help' && (transport.state === 'loading' || !transport.source)) return;
+  event.preventDefault();
+  SHORTCUT_ACTIONS[action]();
+}
+
+// ------------------------------------------------------------------ voice select (temporary "Test playback" panel)
+
+function refreshVoiceSelect() {
+  const select = document.querySelector('#transcriptionVoice');
+  if (!select) return;
+  const current = transport.voiceId;
+  select.textContent = '';
+  for (const voice of transcriptionVoices.values()) {
+    const option = document.createElement('option');
+    option.value = voice.id;
+    option.textContent = voice.id === 'guitar' && result?.instrument === 'flute' ? 'Flute' : voice.label;
+    if (voice.title) option.title = voice.title;
+    select.append(option);
+  }
+  select.value = transcriptionVoices.has(current) ? current : 'guitar';
+}
+
+// ------------------------------------------------------------------ init
+
+function initTransport(res) {
+  const blob = res?.captured_audio_blob;
+  transport.hasAudio = blob instanceof Blob && blob.size > 0;
+  transport.notes = (Array.isArray(res?.notes) ? res.notes : [])
+    .filter(n => Number.isFinite(Number(n?.start)) && Number.isFinite(Number(n?.midi)))
+    .map(n => (typeof n.start === 'number' ? n : { ...n, start: Number(n.start), end: Number(n.end) }))
+    .sort((a, b) => a.start - b.start || a.midi - b.midi);
+  transport.hasNotes = transport.notes.length > 0;
+  const lastEnd = transport.notes.reduce((m, n) => Math.max(m, Number(n.end) || n.start), 0);
+  transport.duration = Number(res?.duration_seconds) > 0 ? Number(res.duration_seconds) : lastEnd;
+  transport.beatTimes = TabLayout.tempoKnown(res) && res.instrument !== 'flute' ? res.summary.tempo.beatTimes.map(Number).filter(Number.isFinite) : null;
+  transport.quarterTimes = tabLayout?.tempo?.quarterTimes || null;
+  transport.source = TC.defaultSource(transport.hasAudio, transport.hasNotes); // Q3: Both when audio exists
+  transport.voiceId = 'guitar'; // §4.2 reset to Guitar on reload
+
+  if (transport.hasAudio) {
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.preservesPitch = true; // §3.6.1
+    transport.audioUrl = URL.createObjectURL(blob);
+    audio.src = transport.audioUrl;
+    audio.addEventListener('ended', () => {
+      if (transport.state === 'playing' && transport.clock === 'media' && !TC.loopActive(transport.loop)) transportFinish();
+    });
+    audio.addEventListener('error', () => {
+      // unplayable blob: fall back to the transcription only
+      transport.hasAudio = false;
+      if (TC.sourceUsesMedia(transport.source)) {
+        if (transport.state === 'playing') transportPause({ announce: false });
+        transport.source = TC.defaultSource(false, transport.hasNotes);
+      }
+      renderTransport();
+      tabAnnounce('The captured audio could not be decoded; playing the transcription only.');
+    });
+    transport.audio = audio;
+    window.addEventListener('beforeunload', () => URL.revokeObjectURL(transport.audioUrl));
+  }
+
+  if (!transport.wired) {
+    transport.wired = true;
+    $('#transportPlay').addEventListener('click', transportTogglePlay);
+    $('#transportStop').addEventListener('click', transportStop);
+    document.querySelectorAll('input[name="transportSource"]').forEach(input => {
+      input.addEventListener('change', () => { if (input.checked) transportSetSource(input.value); });
+    });
+    $('#transportSpeed').addEventListener('input', event => transportSetRate(Number(event.target.value)));
+    $('#transportLoop').addEventListener('click', transportToggleLoop);
+    $('#transportLoopClear').addEventListener('click', () => transportSetLoop(null, { jump: false }));
+    $('#transcriptionVoice')?.addEventListener('change', event => transportSetVoice(event.target.value));
+    document.addEventListener('keydown', onTransportKeydown);
+    // §3.3 a manual wheel, touch or scrollbar scroll pauses follow for 5 s
+    window.addEventListener('wheel', pauseFollow, { passive: true });
+    window.addEventListener('touchmove', pauseFollow, { passive: true });
+    window.addEventListener('scroll', () => { if (performance.now() > transport.programmaticScrollUntil) pauseFollow(); }, { passive: true });
+    window.addEventListener('scrollend', () => { transport.programmaticScrollUntil = 0; });
+    const lines = $('#tabLines');
+    if (lines) wireTabPointer(lines);
+  }
+  refreshVoiceSelect();
+  transport.position = 0;
+  setTransportState(transport.source ? 'ready' : 'loading', { announce: false });
+  renderTime(0);
+  transportOnTabRendered();
+}
+
+function transportUnavailable(message) {
+  transport.state = 'loading';
+  transport.source = null;
+  renderTransport();
+  const time = $('#transportTime');
+  if (time) time.textContent = TC.formatReadout(0, 0);
+  if (message) tabAnnounce(message);
 }
 
 (async () => {
+  renderTransport(); // §3.2 Loading: everything disabled
   try {
     result = await loadLatestResult();
   } catch (error) {
     renderTabMessage(TabLayout.MESSAGES.loadError.replace('{message}', error?.message || String(error))); // §1
+    transportUnavailable();
     return;
   }
 
   if (!result) {
     renderTabMessage(TabLayout.MESSAGES.noResult); // §1
+    transportUnavailable();
     return;
   }
 
@@ -710,21 +1503,7 @@ function originalSampleUrl() {
   renderTab(); // §2
   window.addEventListener('resize', scheduleTabRelayout); // §2.10
   renderTable(result.notes || [], result.instrument);
-
-  document.querySelector('#playTen').addEventListener('click', () => startPlayback(90, 1));
-  document.querySelector('#playTenSlow').addEventListener('click', () => startPlayback(90, 0.75));
-  document.querySelector('#playAll').addEventListener('click', () => startPlayback(null, 1));
-  document.querySelector('#stopPlayback').addEventListener('click', () => stopPlayback(false));
-
-  const originalUrl = originalSampleUrl();
-  if (originalUrl) {
-    const originalButton = document.querySelector('#openOriginal');
-    originalButton.hidden = false;
-    originalButton.addEventListener('click', () => {
-      if (chrome?.tabs?.create) chrome.tabs.create({ url: originalUrl });
-      else window.open(originalUrl, '_blank', 'noopener');
-    });
-  }
+  initTransport(result); // §3
 
   document.querySelector('#downloadJson').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }));

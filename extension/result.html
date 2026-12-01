@@ -18,51 +18,59 @@
     </div>
   </header>
 
+  <!-- §1 row 3 / §3: right after the header in the DOM (first in focus order after the header);
+       fixed to the bottom of the viewport by CSS only (§7.1). -->
+  <section id="transport" class="transport" aria-label="Playback" data-state="loading">
+    <div class="transportInner">
+      <div class="transportGroup transportMain">
+        <button id="transportPlay" type="button" class="primary transportPlay" aria-label="Play" disabled><span class="transportIcon" aria-hidden="true">▶</span></button>
+        <button id="transportStop" type="button" class="transportStop" aria-label="Stop" disabled><span aria-hidden="true">■</span></button>
+        <output id="transportTime" class="transportTime" aria-label="Position" aria-live="off">0:00.0 / 0:00.0</output>
+      </div>
+      <div class="transportGroup transportOptions">
+        <fieldset class="segmented transportSource">
+          <legend class="visually-hidden">Source</legend>
+          <label><input type="radio" name="transportSource" value="original" disabled /><span>Original</span></label>
+          <label><input type="radio" name="transportSource" value="transcription" disabled /><span>Transcription</span></label>
+          <label><input type="radio" name="transportSource" value="both" disabled /><span>Both</span></label>
+        </fieldset>
+        <label class="transportSpeed">
+          <span class="visually-hidden">Speed</span>
+          <input id="transportSpeed" type="range" min="0.5" max="1" step="0.05" value="1" disabled />
+          <output id="transportSpeedText" class="transportSpeedText" for="transportSpeed" aria-live="off">1.00×</output>
+        </label>
+        <div class="transportLoopGroup">
+          <button id="transportLoop" type="button" class="transportLoop" aria-pressed="false" aria-describedby="transportLoopText" disabled>Loop</button>
+          <span id="transportLoopText" class="transportLoopText">Drag on the TAB</span>
+          <button id="transportLoopClear" type="button" class="transportLoopClear" aria-label="Clear loop" disabled><span aria-hidden="true">×</span></button>
+        </div>
+        <span class="transportHint" aria-hidden="true">Press ? for shortcuts</span>
+      </div>
+    </div>
+  </section>
+
   <div id="liveStatus" class="visually-hidden" role="status" aria-live="polite"></div>
 
   <main>
     <p id="notice" class="notice" hidden></p>
 
-    <section class="card originalAudioCard" id="originalAudioCard">
-      <div class="playbackHeader">
-        <div>
-          <h2>Original captured audio</h2>
-          <p class="helper">This is the exact audio captured from the YouTube tab before transcription. It stays local in Chrome so you can A/B it directly against our detected-guitar playback.</p>
-        </div>
-        <div class="playbackActions">
-          <button id="playOriginalTen" class="primary" data-original-audio-control>▶ Original · 00:00–01:30</button>
-          <button id="playOriginalTenSlow" data-original-audio-control>▶ Original · 00:00–01:30 · 0.75×</button>
-          <button id="stopOriginalAudio" data-original-audio-control>■ Stop original</button>
-          <button id="downloadOriginalAudio" data-original-audio-control>Download captured sample</button>
-        </div>
-      </div>
-      <audio id="capturedOriginalAudio" class="capturedAudio" controls preload="metadata" hidden></audio>
-      <div class="playbackStatusRow">
-        <span id="originalAudioStatus">Checking for a saved local capture…</span>
-        <span id="originalAudioMeta"></span>
-      </div>
-    </section>
-
-    <section class="card playbackCard">
-      <div class="playbackHeader">
-        <div>
-          <h2>Detected guitar playback</h2>
-          <p class="helper">Guitar playback uses plucked-string tones with natural decay. The notes and timing are exactly what the transcription engine detected, so compare this directly with the original capture above.</p>
-        </div>
-        <div class="playbackActions">
-          <button id="playTen" class="primary">▶ Guitar · 00:00–01:30</button>
-          <button id="playTenSlow">▶ 00:00–01:30 · 0.75×</button>
-          <button id="playAll">▶ Full transcription</button>
-          <button id="stopPlayback" disabled>■ Stop</button>
-          <button id="openOriginal" hidden>Open original sample ↗</button>
+    <!-- Temporary home of the transport's test voices (UX-04). UX-05 moves this into
+         <details id="diagnostics"> as part 2 "Test playback" (docs/UX_SPEC.md §4), and the
+         captured-sample download into part 5 "Downloads". -->
+    <details class="card testPlayback" id="testPlayback">
+      <summary>Test playback <span class="summaryHint">transcription voice, gap check, captured sample</span></summary>
+      <div class="testPlaybackBody">
+        <label class="voiceField" for="transcriptionVoice">Transcription voice
+          <select id="transcriptionVoice"><option value="guitar">Guitar</option></select>
+        </label>
+        <p class="helper">Changes what the transport's Transcription source plays. Resets to Guitar on reload.</p>
+        <p id="cleanPlaybackStatus" class="testPlaybackStatus">Reading local transcription gap diagnostics…</p>
+        <div class="testPlaybackDownload">
+          <button id="downloadOriginalAudio" type="button">Download captured sample</button>
+          <span id="originalAudioMeta" class="helper"></span>
         </div>
       </div>
-      <div class="playbackStatusRow">
-        <span id="playbackStatus">Ready to play.</span>
-        <span id="playbackClock">0.0s</span>
-      </div>
-      <div class="progressTrack" aria-hidden="true"><div id="playbackProgress"></div></div>
-    </section>
+    </details>
 
     <section class="card criticCard">
       <div class="criticHeader">
@@ -94,7 +102,29 @@
       </div>
     </section>
   </main>
+  <div class="bottomSpacer" aria-hidden="true"></div>
+
+  <dialog id="shortcutsDialog" class="shortcutsDialog" aria-labelledby="shortcutsTitle">
+    <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
+    <p class="helper">Not active while typing in a field. Inside the focused TAB, ← and → move between notes, Shift + ← / → extend a loop and Enter seeks.</p>
+    <table class="shortcutsTable">
+      <tbody>
+        <tr><th scope="row"><kbd>Space</kbd> or <kbd>K</kbd></th><td>Play / Pause</td></tr>
+        <tr><th scope="row"><kbd>←</kbd> / <kbd>→</kbd></th><td>Seek 2 s back / forward</td></tr>
+        <tr><th scope="row"><kbd>Shift</kbd> + <kbd>←</kbd> / <kbd>→</kbd></th><td>Seek one bar (8 s without tempo)</td></tr>
+        <tr><th scope="row"><kbd>Home</kbd></th><td>Go to loop start, or 0:00</td></tr>
+        <tr><th scope="row"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></th><td>Source: Original / Transcription / Both</td></tr>
+        <tr><th scope="row"><kbd>−</kbd> / <kbd>=</kbd></th><td>Speed −0.05 / +0.05</td></tr>
+        <tr><th scope="row"><kbd>A</kbd> / <kbd>B</kbd></th><td>Set loop start / end at the playhead</td></tr>
+        <tr><th scope="row"><kbd>L</kbd></th><td>Loop on / off</td></tr>
+        <tr><th scope="row"><kbd>Esc</kbd></th><td>Clear the loop</td></tr>
+        <tr><th scope="row"><kbd>?</kbd></th><td>This list</td></tr>
+      </tbody>
+    </table>
+    <form method="dialog"><button class="primary" type="submit">Close</button></form>
+  </dialog>
   <script src="tab-layout.js"></script>
+  <script src="transport-core.js"></script>
   <script src="result.js"></script>
   <script src="original-audio.js"></script>
   <script src="critic.js"></script>

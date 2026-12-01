@@ -48,25 +48,43 @@ if (read('src/offscreen-phase2d.js').includes('transcription_diagnostics')) thro
 if (worker.includes('}, 60000);')) throw new Error('fixed 60-second media watcher timeout must be removed');
 
 const clean = read('clean-playback.js');
+// UX-04: the seven test buttons became transport voices behind one "Transcription voice" select.
+// The markers now check that each renderer is still registered (synthesis constants below unchanged).
 for (const marker of [
-  "playClean('all', 90)", "playClean('lead', 90)", "playClean('bridged', 90)", 'showLocalGapSummary(90)',
+  "renderClean('all', ...args)", "renderClean('lead', ...args)", "renderClean('bridged', ...args)", 'showLocalGapSummary(90)',
   "mode === 'all' ? 0.82 : 1.02", '? 0.14 + confidence * 0.10', ': 0.22 + confidence * 0.14',
   "compressor.threshold.setValueAtTime(-20, ctx.currentTime)",
   'rhythm-guitar-render-v1', 'violin-legato-render-v1',
-  'playRhythmGuitar(90)', 'playViolinLegato(90)',
+  'renderRhythmGuitar(...args)', 'renderViolinLegato(...args)',
   "const roleMax = musicalRole === 'lead' ? 0.58 : musicalRole === 'double-stop' ? 0.44 : 0.34",
   "const maxDryDuration = musicalRole === 'lead' ? 0.72 : musicalRole === 'double-stop' ? 0.46 : 0.34"
 ]) {
   if (!clean.includes(marker)) throw new Error(`missing musical playback marker: ${marker}`);
 }
 
+// UX-04: one transport replaces the 90 s / 0.75x buttons. Playback runs to the loop end or the full
+// capture (playWindowEnd), at any speed from 0.50x to 1.00x, for the original and the transcription.
+const transportCore = read('transport-core.js');
+for (const marker of ['SPEED_MIN: 0.50', 'SPEED_MAX: 1.00', 'DRIFT_LIMIT_SECONDS: 0.030', 'return Math.min(loop.end, duration);']) {
+  if (!transportCore.includes(marker)) throw new Error(`missing transport timing marker: ${marker}`);
+}
 const original = read('original-audio.js');
-if (!original.includes('playOriginalAudio(1, 90)')) throw new Error('original playback must be 90s');
-if (!original.includes('playOriginalAudio(0.75, 90)')) throw new Error('slow original playback must be 90s');
+if (original.includes('playOriginalAudio') || original.includes('originalStopAt')) throw new Error('original playback must go through the transport, not original-audio.js');
+
+const resultHtml = read('result.html');
+for (const gone of [
+  'id="playOriginalTen"', 'id="playOriginalTenSlow"', 'id="stopOriginalAudio"', 'id="playTen"', 'id="playTenSlow"',
+  'id="playAll"', 'id="stopPlayback"', 'id="openOriginal"', '<audio',
+]) {
+  if (resultHtml.includes(gone)) throw new Error(`result.html must have one transport only, found: ${gone}`);
+}
+if (!/<script src="transport-core\.js"><\/script>\s*<script src="result\.js">/.test(resultHtml)) throw new Error('result.html must load transport-core.js right before result.js');
 
 const result = read('result.js');
 for (const marker of [
-  'startPlayback(90, 1)', 'startPlayback(90, 0.75)',
+  'TC.playWindowEnd(from, transport.loop, transport.duration)',
+  'transport.mediaNode = ctx.createMediaElementSource(transport.audio)', 'audio.preservesPitch = true;',
+  "registerTranscriptionVoice({ id: 'guitar', label: 'Guitar', chunked: true, render: renderDetectedVoice })",
   'const peak = 0.032 + confidence * 0.045;',
   "result?.instrument === 'guitar' ? 1.28 : 1.12",
   "const musicalRole = note.musicalRole || 'unknown';",
@@ -77,6 +95,8 @@ for (const marker of [
 
 execFileSync(process.execPath, ['--check', 'clean-playback.js'], { stdio: 'inherit' });
 execFileSync(process.execPath, ['--check', 'result.js'], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--check', 'transport-core.js'], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--check', 'original-audio.js'], { stdio: 'inherit' });
 execFileSync(process.execPath, ['--check', 'service_worker.js'], { stdio: 'inherit' });
 
 if (!fs.existsSync('dist/models/basic-pitch/model.json')) throw new Error('missing bundled Basic Pitch model: dist/models/basic-pitch/model.json');

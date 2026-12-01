@@ -48,6 +48,7 @@ jobs:
           cp extension/popup.css extension-package/
           cp extension/popup-progress.js extension-package/
           cp extension/result.html extension-package/
+          cp extension/transport-core.js extension-package/
           cp extension/result.js extension-package/
           cp extension/result.css extension-package/
           cp extension/original-audio.js extension-package/

@@ -87,6 +87,7 @@ let tabLastHighlightT = null;
 let tabCursorIndex = -1;
 let tabHoverIndex = -1;
 let tabUiWired = false;
+let tabTooltipHideTimer = null;
 let tabLoopAnchorT = null; // §7.2 Shift + arrows: the event time the loop selection started from
 
 const tabRound = v => Math.round(v * 100) / 100;
@@ -108,7 +109,7 @@ function tabAnnounce(message) {
 /** §1 header (title + meta line) and notice. */
 function renderResultHeader(header) {
   document.querySelector('#title').textContent = header.title;
-  document.title = header.title;
+  document.title = `${header.title} – Music Note Chart`; // UX-07 (2.4.2): the page name stays in the tab title
   const meta = document.querySelector('#meta');
   meta.textContent = '';
   header.meta.forEach((item, i) => {
@@ -134,9 +135,11 @@ function renderResultHeader(header) {
 }
 
 /** §1 empty and error states replace the TAB card body. */
-function renderTabMessage(message, title) {
+function renderTabMessage(message, title, { alert = false } = {}) {
   if (title) document.querySelector('#tabTitle').textContent = title;
   const msg = document.querySelector('#tabMessage');
+  // UX-07 (4.1.3): a load error is announced at once (role=alert); "no result yet" and "no notes" are plain text
+  if (alert) msg.setAttribute('role', 'alert'); else msg.removeAttribute('role');
   msg.textContent = message;
   msg.hidden = false;
   document.querySelector('#tabLegend').hidden = true;
@@ -331,6 +334,7 @@ function tabHighlightAt(seconds) {
 }
 
 function showTabTooltip(index) {
+  clearTimeout(tabTooltipHideTimer);
   const tooltip = document.querySelector('#tabTooltip');
   const ev = tabEventList[index];
   const node = tabEventNodes[index];
@@ -353,8 +357,18 @@ function showTabTooltip(index) {
 }
 
 function hideTabTooltip() {
+  clearTimeout(tabTooltipHideTimer);
   const tooltip = document.querySelector('#tabTooltip');
   if (tooltip) tooltip.hidden = true;
+}
+
+/** WCAG 1.4.13 hoverable: leaving the TAB for the tooltip itself must not close it, so close after a short grace period. */
+function hideTabTooltipSoon() {
+  clearTimeout(tabTooltipHideTimer);
+  tabTooltipHideTimer = setTimeout(() => {
+    if (document.activeElement === document.querySelector('#tabLines') && tabCursorIndex >= 0) showTabTooltip(tabCursorIndex);
+    else hideTabTooltip();
+  }, 250);
 }
 
 function setTabCursor(index, { announce = true, tooltip = true } = {}) {
@@ -390,9 +404,11 @@ function wireTabUi(container) {
   });
   container.addEventListener('mouseleave', () => {
     tabHoverIndex = -1;
-    if (document.activeElement === container && tabCursorIndex >= 0) showTabTooltip(tabCursorIndex);
-    else hideTabTooltip();
+    hideTabTooltipSoon();
   });
+  const tooltipNode = document.querySelector('#tabTooltip');
+  tooltipNode?.addEventListener('mouseenter', () => clearTimeout(tabTooltipHideTimer));
+  tooltipNode?.addEventListener('mouseleave', () => { tabHoverIndex = -1; hideTabTooltipSoon(); });
 
   // §7.2 keyboard model (focus shows the tooltip too, §7.5)
   container.addEventListener('focus', () => {
@@ -758,6 +774,7 @@ const TC = TransportCore;
 const TRANSPORT_LOOKAHEAD_SECONDS = 1.5; // ctx seconds scheduled ahead for chunked voices (survives 1 s background timer throttling)
 const TRANSPORT_TICK_MS = 100;
 const TRANSPORT_START_LATENCY = 0.03; // ctx-clock start offset so the first notes are not late
+const RATE_ANNOUNCE_DELAY_MS = 450; // UX-07: speed changes are read once, after they settle
 const TRANSPORT_RETIRE_MS = 3000; // a bus replaced by a drift re-schedule is detached after its tails ring out
 const SYNC_CHECK = (() => {
   try {
@@ -1049,8 +1066,12 @@ function transportSetRate(rate) {
     beginSynthEpoch(transport.anchor.mediaT);
   }
   renderTransport();
-  if (transport.state === 'playing') announcePlaying();
-  else tabAnnounce(`Speed ${TC.formatRate(r)}`);
+  // UX-07 (§7.3): dragging the slider or holding - / = fires many changes; announce only the value it settles on
+  clearTimeout(transport.rateAnnounceTimer);
+  transport.rateAnnounceTimer = setTimeout(() => {
+    if (transport.state === 'playing') announcePlaying();
+    else tabAnnounce(`Speed ${TC.formatRate(transport.rate)}`);
+  }, RATE_ANNOUNCE_DELAY_MS);
 }
 
 function transportSetSource(source) {
@@ -1334,7 +1355,7 @@ function followLine(svg) {
   if (performance.now() < transport.followPausedUntil) return;
   const rect = svg.getBoundingClientRect();
   const bar = $('#transport')?.getBoundingClientRect();
-  const bottomLimit = bar ? bar.top : window.innerHeight;
+  const bottomLimit = bar && getComputedStyle($('#transport')).position === 'fixed' ? bar.top : window.innerHeight; // a static bar (very short window) does not cover the page
   if (rect.top >= 0 && rect.bottom <= bottomLimit) return;
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   transport.programmaticScrollUntil = performance.now() + (reduce ? 150 : 1000);
@@ -1474,6 +1495,11 @@ const SHORTCUT_ACTIONS = {
 
 function onTransportKeydown(event) {
   const target = event.target instanceof Element ? event.target : document.body;
+  // UX-07 (1.4.13 / §7.5): Esc first closes an open TAB tooltip, including one opened by hover; only then it clears the loop.
+  if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
+    const tooltip = $('#tabTooltip');
+    if (tooltip && !tooltip.hidden) { hideTabTooltip(); event.preventDefault(); return; }
+  }
   const action = TC.keyAction({
     key: event.key, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey,
     targetTag: target.tagName, targetEditable: target.isContentEditable,
@@ -1589,12 +1615,23 @@ function transportUnavailable(message) {
   if (message) tabAnnounce(message);
 }
 
+// UX-07 (2.4.11): the fixed transport can wrap at zoom / text spacing; CSS reads its real height
+// for the bottom spacer and scroll-padding, so a focused control is never hidden under it.
+(() => {
+  const bar = document.querySelector('#transport');
+  if (!bar) return;
+  const publish = () => document.documentElement.style.setProperty('--transport-h', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+  publish();
+  if (typeof ResizeObserver === 'function') new ResizeObserver(publish).observe(bar);
+  else window.addEventListener('resize', publish);
+})();
+
 (async () => {
   renderTransport(); // §3.2 Loading: everything disabled
   try {
     result = await loadSharedResult();
   } catch (error) {
-    renderTabMessage(TabLayout.MESSAGES.loadError.replace('{message}', error?.message || String(error))); // §1
+    renderTabMessage(TabLayout.MESSAGES.loadError.replace('{message}', error?.message || String(error)), null, { alert: true }); // §1
     diagnosticsUnavailable(`Could not load the result: ${error?.message || String(error)}`);
     transportUnavailable();
     return;

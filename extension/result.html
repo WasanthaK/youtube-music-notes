@@ -40,14 +40,14 @@
           <span id="transportLoopText" class="transportLoopText">Drag on the TAB</span>
           <button id="transportLoopClear" type="button" class="transportLoopClear" aria-label="Clear loop" disabled><span aria-hidden="true">×</span></button>
         </div>
-        <span class="transportHint" aria-hidden="true">Press ? for shortcuts</span>
+        <span class="transportHint">Press ? for shortcuts</span>
       </div>
     </div>
   </section>
 
-  <div id="liveStatus" class="visually-hidden" role="status" aria-live="polite"></div>
-
   <main>
+    <!-- §7.3 the one polite live region (transport changes and TAB cursor reads); inside main so every node is in a landmark -->
+    <div id="liveStatus" class="visually-hidden" role="status" aria-live="polite"></div>
     <p id="notice" class="notice" hidden></p>
 
     <section class="card tabCard" id="tabCard" aria-labelledby="tabTitle">
@@ -85,6 +85,7 @@
             <button id="runCritic" type="button" class="primary">Analyse with AI</button>
           </div>
           <p id="criticStatus" class="criticStatus" role="status">Run this after listening to the transcription.</p>
+          <p id="criticError" class="criticError" role="alert" hidden></p>
           <div id="criticOutput"></div>
         </section>
 
@@ -92,8 +93,8 @@
           <h3 id="diagNotesTitle">Detected notes</h3>
           <p class="helper">Select a row to move the transport to that note.</p>
           <div class="tableWrap">
-            <table>
-              <thead><tr><th>Time</th><th>Note</th><th>Duration</th><th>Confidence</th><th id="extraHead">Position</th><th>Chord</th><th>Role</th><th>Support</th></tr></thead>
+            <table aria-labelledby="diagNotesTitle">
+              <thead><tr><th scope="col">Time</th><th scope="col">Note</th><th scope="col">Duration</th><th scope="col">Confidence</th><th scope="col" id="extraHead">Position</th><th scope="col">Chord</th><th scope="col">Role</th><th scope="col">Support</th></tr></thead>
               <tbody id="notesBody"></tbody>
             </table>
           </div>
@@ -116,7 +117,7 @@
   <dialog id="shortcutsDialog" class="shortcutsDialog" aria-labelledby="shortcutsTitle">
     <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
     <p class="helper">Not active while typing in a field. Inside the focused TAB, ← and → move between notes, Shift + ← / → extend a loop and Enter seeks.</p>
-    <table class="shortcutsTable">
+    <table class="shortcutsTable" aria-labelledby="shortcutsTitle">
       <tbody>
         <tr><th scope="row"><kbd>Space</kbd> or <kbd>K</kbd></th><td>Play / Pause</td></tr>
         <tr><th scope="row"><kbd>←</kbd> / <kbd>→</kbd></th><td>Seek 2 s back / forward</td></tr>

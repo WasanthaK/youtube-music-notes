@@ -225,18 +225,31 @@ function renderClean(mode, ctx, destination, allNotes, fromSec, toSec, rate, ctx
   return sources;
 }
 
-async function showLocalGapSummary(seconds = 90) {
+/** The captured length in seconds: the result's own duration, else the end of its last note (UX-07: never a fixed 90). */
+function capturedSeconds(result, valid) {
+  const duration = Number(result?.duration_seconds);
+  if (Number.isFinite(duration) && duration > 0) return duration;
+  return valid.reduce((max, note) => Math.max(max, Number(note.end) || Number(note.start) || 0), 0);
+}
+
+function secondsText(seconds) {
+  return Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1);
+}
+
+async function showLocalGapSummary(secondsOverride = null) {
   try {
     const result = await cleanLoadResult();
     cleanCachedResult = result;
     if (!result?.notes?.length) return;
     const valid = result.notes.filter(note => Number.isFinite(Number(note.start)) && Number.isFinite(Number(note.midi)));
+    const seconds = Number(secondsOverride) > 0 ? Number(secondsOverride) : capturedSeconds(result, valid);
+    if (!(seconds > 0)) return;
     const lead = extractLeadLine(valid).filter(note => Number(note.start) < seconds);
     const stats = gapStats(lead, seconds);
     const coverage = activeCoverageSeconds(result, seconds);
     setCleanStatus(
-      `Local gap check: ${stats.noteCount} lead notes / first ${seconds}s · longest onset gap ${stats.longestOnsetGap.toFixed(2)}s · ` +
-      `${stats.gapsOver075} gaps >0.75s (${stats.gapsOver15} >1.5s) · Guitar Ear active ${coverage.toFixed(1)}/${seconds}s.`
+      `Local gap check: ${stats.noteCount} lead notes in the ${secondsText(seconds)}s capture · longest onset gap ${stats.longestOnsetGap.toFixed(2)}s · ` +
+      `${stats.gapsOver075} gaps >0.75s (${stats.gapsOver15} >1.5s) · Guitar Ear active ${coverage.toFixed(1)}/${secondsText(seconds)}s.`
     );
   } catch (error) {
     setCleanStatus(`Could not read local gap diagnostics: ${error?.message || error}`);
@@ -246,7 +259,7 @@ async function showLocalGapSummary(seconds = 90) {
 // The seven test buttons became one "Transcription voice" select (Diagnostics → Test playback,
 // result.html). The gap check text stays below it.
 window.addEventListener('DOMContentLoaded', () => {
-  void showLocalGapSummary(90);
+  void showLocalGapSummary();
 });
 
 // v0.5.6 musical renderers. These do not alter transcription; they only render

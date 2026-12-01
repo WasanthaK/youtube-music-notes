@@ -51,7 +51,7 @@ const clean = read('clean-playback.js');
 // UX-04: the seven test buttons became transport voices behind one "Transcription voice" select.
 // The markers now check that each renderer is still registered (synthesis constants below unchanged).
 for (const marker of [
-  "renderClean('all', ...args)", "renderClean('lead', ...args)", "renderClean('bridged', ...args)", 'showLocalGapSummary(90)',
+  "renderClean('all', ...args)", "renderClean('lead', ...args)", "renderClean('bridged', ...args)", 'showLocalGapSummary()',
   "mode === 'all' ? 0.82 : 1.02", '? 0.14 + confidence * 0.10', ': 0.22 + confidence * 0.14',
   "compressor.threshold.setValueAtTime(-20, ctx.currentTime)",
   'rhythm-guitar-render-v1', 'violin-legato-render-v1',

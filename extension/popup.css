@@ -47,7 +47,9 @@ fieldset.segmented { border: 0; margin: 0 0 var(--sp-3); padding: 0; min-width: 
 }
 .segments label + input + label { border-left: 1px solid var(--border); }
 .segments input:checked + label { background: var(--accent); color: var(--on-accent); font-weight: 650; }
-.segments input:focus-visible + label { outline: 2px solid var(--focus); outline-offset: -4px; border-radius: 4px; }
+.segments:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.segments input:focus-visible + label { outline: 2px solid var(--on-accent); outline-offset: -4px; border-radius: 4px; } /* must differ from the checked --accent fill */
+.segments input:focus-visible:not(:checked) + label { outline-color: var(--focus); }
 .segments input:disabled + label { color: var(--text-muted); cursor: not-allowed; }
 .segments input:disabled:checked + label { background: var(--surface); color: var(--text-muted); font-weight: 650; text-decoration: underline; }
 
@@ -82,10 +84,24 @@ summary { cursor: pointer; font-size: 13px; line-height: 18px; font-weight: 650;
 #error { color: var(--danger); font-weight: 650; }
 #error[hidden], progress[hidden] { display: none; }
 progress { display: block; width: 100%; height: 8px; margin-top: var(--sp-2); accent-color: var(--accent); }
+/* UX-07 (1.4.11): the bar and its track both keep 3:1 against the box; the indeterminate state is a static stripe (no motion) */
+progress { appearance: none; -webkit-appearance: none; box-sizing: border-box; height: 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--surface); }
+progress::-webkit-progress-value { background: var(--accent); }
+progress::-moz-progress-bar { background: var(--accent); }
+progress:indeterminate, progress:indeterminate::-webkit-progress-bar { background: repeating-linear-gradient(90deg, var(--accent) 0 8px, var(--surface) 8px 16px); }
+.progressText { margin: var(--sp-1) 0 0; font-size: 12px; line-height: 16px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.progressText[hidden] { display: none; }
 
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 select:disabled { color: var(--text-muted); cursor: not-allowed; }
 
+/* Windows high contrast: fills are replaced by the user's colours, so mark the checked segment and the bar with system colours */
+@media (forced-colors: active) {
+  .segments input:checked + label { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  progress::-webkit-progress-value { background: Highlight; forced-color-adjust: none; }
+  button.primary { border-color: ButtonText; }
+}
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }

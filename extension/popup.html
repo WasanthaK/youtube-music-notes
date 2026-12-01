@@ -51,9 +51,11 @@
     </details>
 
     <div class="statusArea">
-      <div id="status" role="status" aria-live="polite">Ready.</div>
+      <div id="status" role="status" aria-live="polite" tabindex="-1">Ready.</div>
       <div id="error" role="alert" hidden></div>
-      <progress id="progress" max="1" value="0" hidden></progress>
+      <!-- visual clock / percent only: aria-hidden because the progress element carries the same value as aria-valuetext, and a live clock would be read every second -->
+      <p id="progressText" class="progressText" aria-hidden="true" hidden></p>
+      <progress id="progress" max="1" value="0" aria-label="Progress" hidden></progress>
     </div>
   </main>
   <script type="module" src="popup.js"></script>

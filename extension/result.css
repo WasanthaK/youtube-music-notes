@@ -31,21 +31,21 @@ h1 { margin: 0; font: var(--fs-h1); overflow-wrap: anywhere; }
 .meta { margin: var(--sp-1) 0 0; color: var(--text-muted); font: var(--fs-small); }
 .meta a { color: var(--accent); }
 .notice { margin: 0 0 var(--sp-4); padding: 10px var(--sp-3); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: var(--fs-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; }
 button { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); padding: 8px 12px; cursor: pointer; font: var(--fs-body); }
 button:hover:not(:disabled) { background: var(--bg); }
-button:disabled { opacity: .48; cursor: default; }
+/* §6.3 disabled controls: no opacity; --text-muted text on --surface with a --border outline */
+button:disabled, button.primary:disabled { opacity: 1; color: var(--text-muted); background: var(--surface); border-color: var(--border); cursor: not-allowed; filter: none; }
 button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
 main { max-width: 1200px; margin: 0 auto; padding: 0 var(--sp-6); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 16px; overflow: hidden; }
 h2 { margin: 0 0 14px; font: var(--fs-h2); }
-.tableWrap { max-height: 420px; overflow: auto; }
+.tableWrap { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; border-bottom: 1px solid var(--bg); padding: 8px; }
 th { position: sticky; top: 0; background: var(--surface); }
 .criticHeader { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
-.criticHeader h2 { margin-bottom: 5px; }
+.criticHeader h3 { margin-bottom: 5px; }
 .helper { margin: 0; color: var(--text-muted); font-size: 13px; max-width: 680px; line-height: 1.45; }
 .criticStatus { color: var(--text-muted); font-size: 13px; margin: 16px 0 0; }
 .criticGrid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; margin-top: 16px; }
@@ -58,7 +58,7 @@ th { position: sticky; top: 0; background: var(--surface); }
 .criticSummary { margin: 16px 0 0; line-height: 1.5; }
 .criticSections { margin-top: 16px; }
 .criticSection { display: grid; grid-template-columns: 90px 72px 1fr; gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--bg); font-size: 13px; }
-.criticFootnote { margin: 12px 0 0; color: var(--text-muted); font-size: 11px; }
+.criticFootnote { margin: 12px 0 0; color: var(--text-muted); font: var(--fs-caption); }
 @media (max-width: 760px) {
   .pageHeader, .criticHeader { flex-direction: column; align-items: stretch; }
   .criticGrid { grid-template-columns: 1fr 1fr; }
@@ -128,7 +128,6 @@ svg.tabLine { cursor: pointer; }
 .transportGroup { display: flex; align-items: center; gap: var(--sp-3); }
 .transportOptions { flex: 1; flex-wrap: nowrap; }
 .transport button { min-width: 32px; min-height: 32px; padding: 4px 10px; }
-.transport button:disabled, .transport button.primary:disabled { opacity: 1; color: var(--text-muted); background: var(--surface); border-color: var(--border); cursor: not-allowed; filter: none; }
 .transportPlay { width: 40px; height: 40px; padding: 0; font-size: 16px; line-height: 1; }
 .transportStop { width: 32px; height: 32px; padding: 0; font-size: 12px; }
 .transportTime { font: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 13ch; }
@@ -151,14 +150,30 @@ svg.tabLine { cursor: pointer; }
 .transportHint { margin-left: auto; color: var(--text-muted); font: var(--fs-caption); white-space: nowrap; }
 .bottomSpacer { height: 80px; } /* §1 the fixed transport never covers the last TAB line */
 
-/* temporary Test playback panel (moves into Diagnostics in UX-05) */
-.testPlayback > summary { cursor: pointer; font: var(--fs-h2); }
-.summaryHint { margin-left: var(--sp-2); color: var(--text-muted); font: var(--fs-caption); }
-.testPlaybackBody { display: grid; gap: var(--sp-2); margin-top: var(--sp-3); }
+/* ---------------------------------------------------------------------------
+ * Diagnostics (UX-05, §4): <details>, closed by default (48 px closed)
+ * ------------------------------------------------------------------------- */
+.diagnostics { padding: 0; overflow: visible; }
+.diagnostics > summary { box-sizing: border-box; min-height: 46px; /* + 2 px card border = 48 px closed */ display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: 0 20px; cursor: pointer; font: var(--fs-h2); border-radius: 12px; }
+.summaryHint { color: var(--text-muted); font: var(--fs-caption); }
+.diagnosticsBody { padding: 0 20px 20px; display: grid; gap: var(--sp-6); }
+.diagPart { min-width: 0; }
+.diagPart h3 { margin: 0 0 var(--sp-2); font: var(--fs-h3); }
+.runSummary { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-2) var(--sp-6); margin: 0; font: var(--fs-small); }
+.runSummary > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: var(--sp-2); }
+.runSummary dt { color: var(--text-muted); }
+.runSummary dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .voiceField { display: inline-flex; align-items: center; gap: var(--sp-2); font: var(--fs-body); }
 .voiceField select { min-height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); padding: 4px 8px; font: var(--fs-body); }
-.testPlaybackStatus { margin: 0; color: var(--text-muted); font: var(--fs-caption); }
-.testPlaybackDownload { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.diagPart .helper { margin-top: var(--sp-2); font: var(--fs-caption); }
+.testPlaybackStatus { margin: var(--sp-2) 0 0; color: var(--text-muted); font: var(--fs-caption); }
+.downloadsRow { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.downloadsRow button[hidden] { display: none; }
+.noteSeek { min-height: 32px; padding: 2px 8px; font: inherit; font-variant-numeric: tabular-nums; border: 0; background: none; color: var(--accent); text-decoration: underline; }
+.noteSeek:hover:not(:disabled) { background: none; }
+#notesBody tr { cursor: pointer; }
+#notesBody tr:hover { background: var(--bg); }
+#notesBody tr.seeked { background: var(--bg); }
 
 /* ? shortcuts dialog */
 .shortcutsDialog { max-width: 480px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); padding: 20px; }

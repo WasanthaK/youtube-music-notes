@@ -1,31 +1,10 @@
 const CRITIC_SUPABASE_URL = 'https://kgoowanohmtprbwdokjd.supabase.co';
 const CRITIC_PUBLISHABLE_KEY = 'sb_publishable_4dlNhnTkkyQRx8CJTqWXfQ_tfx8bz-o';
-const CRITIC_DB_NAME = 'youtube-music-notes-extension';
-const CRITIC_STORE_NAME = 'analysis';
 
-function openCriticDb() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(CRITIC_DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(CRITIC_STORE_NAME)) request.result.createObjectStore(CRITIC_STORE_NAME);
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function loadCriticResult() {
-  const db = await openCriticDb();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(CRITIC_STORE_NAME, 'readonly');
-      const request = tx.objectStore(CRITIC_STORE_NAME).get('latest');
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = () => reject(request.error);
-    });
-  } finally {
-    db.close();
-  }
+// The result is loaded once by result.js (UX-05, docs/UX_SPEC.md §8); this is the shared copy.
+// (diagnostic-upload.js also calls loadCriticResult.)
+function loadCriticResult() {
+  return window.loadSharedResult();
 }
 
 function compactNotes(notes) {

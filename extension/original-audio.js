@@ -1,33 +1,8 @@
-const ORIGINAL_AUDIO_DB_NAME = 'youtube-music-notes-extension';
-const ORIGINAL_AUDIO_STORE_NAME = 'analysis';
-
 let originalAudioUrl = null; // created on the first download click
 
-function openOriginalAudioDb() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(ORIGINAL_AUDIO_DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(ORIGINAL_AUDIO_STORE_NAME)) {
-        request.result.createObjectStore(ORIGINAL_AUDIO_STORE_NAME);
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function loadOriginalAudioResult() {
-  const db = await openOriginalAudioDb();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(ORIGINAL_AUDIO_STORE_NAME, 'readonly');
-      const request = tx.objectStore(ORIGINAL_AUDIO_STORE_NAME).get('latest');
-      request.onsuccess = () => resolve(request.result || null);
-      request.onerror = () => reject(request.error);
-    });
-  } finally {
-    db.close();
-  }
+// The result is loaded once by result.js (UX-05, docs/UX_SPEC.md §8); this is the shared copy.
+function loadOriginalAudioResult() {
+  return window.loadSharedResult();
 }
 
 function safeFilePart(value) {
@@ -52,8 +27,8 @@ function formatBytes(bytes) {
 
 // Playback of the captured audio moved to the transport in result.js (UX-04, docs/UX_SPEC.md §3):
 // one HTMLAudioElement routed through the shared AudioContext, no native <audio controls>.
-// This file keeps only the captured-sample download and its size / type line, which UX-05
-// moves into Diagnostics → Downloads.
+// This file keeps only the captured-sample download (Diagnostics → Downloads, §4 part 5).
+// The run summary (size, type) is rendered by result.js.
 async function initOriginalAudio() {
   const button = document.querySelector('#downloadOriginalAudio');
   const meta = document.querySelector('#originalAudioMeta');
@@ -63,15 +38,14 @@ async function initOriginalAudio() {
     const result = await loadOriginalAudioResult();
     const blob = result?.captured_audio_blob;
     if (!(blob instanceof Blob) || blob.size === 0) {
-      button.disabled = true;
-      button.title = 'No captured audio saved for this result.';
+      button.hidden = true; // §4 part 5: offered only if there is a blob
       if (meta) meta.textContent = 'No captured audio saved for this result. Run a new capture to keep the original sample.';
       return;
     }
 
     const size = formatBytes(result.captured_audio_size_bytes || blob.size);
     const mime = result.captured_audio_mime_type || blob.type || 'audio/webm';
-    if (meta) meta.textContent = `${result.duration_seconds?.toFixed?.(1) || '?'} s local capture${size ? ` · ${size}` : ''} · ${mime}. Kept only in this extension's local IndexedDB.`;
+    if (meta) meta.textContent = `${size ? `${size} · ` : ''}${mime}. Kept only in this extension's local IndexedDB.`;
 
     button.addEventListener('click', () => {
       if (!originalAudioUrl) originalAudioUrl = URL.createObjectURL(blob);
@@ -82,7 +56,7 @@ async function initOriginalAudio() {
       a.click();
     });
   } catch (error) {
-    button.disabled = true;
+    button.hidden = true;
     if (meta) meta.textContent = `Could not load captured original audio: ${error?.message || error}`;
   }
 }

@@ -80,6 +80,12 @@ for (const gone of [
 }
 if (!/<script src="transport-core\.js"><\/script>\s*<script src="result\.js">/.test(resultHtml)) throw new Error('result.html must load transport-core.js right before result.js');
 
+// UX-05: one closed Diagnostics panel after the TAB card; downloads are not in the header.
+if (!/<details class="card diagnostics" id="diagnostics">/.test(resultHtml)) throw new Error('result.html must have <details id="diagnostics"> closed by default');
+if (resultHtml.includes('id="testPlayback"')) throw new Error('the temporary testPlayback panel must live inside Diagnostics');
+if (resultHtml.indexOf('id="tabCard"') > resultHtml.indexOf('id="diagnostics"')) throw new Error('Diagnostics must come after the TAB card');
+if (resultHtml.indexOf('id="downloadJson"') < resultHtml.indexOf('id="diagnostics"')) throw new Error('downloads must be inside Diagnostics, not the header');
+
 const result = read('result.js');
 for (const marker of [
   'TC.playWindowEnd(from, transport.loop, transport.duration)',

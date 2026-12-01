@@ -48,6 +48,11 @@ const first = result.clusters[0];
 assert.ok(Math.abs(first.anchor - 0.2) < 1e-9, `expected first stroke at 0.2s, got ${first.anchor}`);
 assert.deepEqual(first.notes.map(n => n.midi).sort((a, b) => a - b), [60, 64]);
 assert.ok(first.notes.every(n => Math.abs(n.start - first.anchor) < 1e-9), 'merged notes must share quantized onset');
+// EXP-01: the detected onset survives the grid so the decoder can restore it.
+assert.deepEqual(
+  first.notes.map(n => [n.midi, n.originalStart]).sort((a, b) => a[0] - b[0]),
+  [[60, 0.16], [64, 0.24]],
+);
 
 const second = result.clusters[1];
 assert.ok(Math.abs(second.anchor - 0.4) < 1e-9, `expected strong secondary at 0.4s, got ${second.anchor}`);

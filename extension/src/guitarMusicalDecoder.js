@@ -9,6 +9,13 @@ const SAME_CHORD_REARTICULATION_SECONDS = 0.23;
 const MAX_CHORD_NOTES = 5;
 const MAX_CHORD_PITCH_CLASSES = 4;
 
+// EXP-01: keep each decoded note's detected onset. When true, every output note
+// keeps the onset Basic Pitch / the Guitar Ear gate gave it (note.originalStart
+// set by the tempo grid, else note.start) and the cluster's grid/anchor time goes
+// to note.gridStart. Grouping (chordId), role labels, voicing and de-duplication
+// are unchanged. Set false for the previous behaviour (start = cluster anchor).
+export const DECODER_PRESERVE_ONSETS = true;
+
 const clamp01 = value => Math.max(0, Math.min(1, Number(value || 0)));
 const pitchClass = midi => ((Number(midi) % 12) + 12) % 12;
 
@@ -172,36 +179,56 @@ function cloneCluster(cluster, notes, role) {
   };
 }
 
-function applyArticulation(clusters, pulseSeconds) {
+function detectedOnset(note, fallback) {
+  const original = Number(note.originalStart);
+  if (Number.isFinite(original)) return original;
+  const start = Number(note.start);
+  return Number.isFinite(start) ? start : fallback;
+}
+
+function applyArticulation(clusters, pulseSeconds, preserveOnsets) {
   for (let i = 0; i < clusters.length; i += 1) {
     const cluster = clusters[i];
     const next = clusters[i + 1];
-    const start = Number(cluster.anchor || 0);
+    const anchor = Number(cluster.anchor || 0);
     const nextStart = Number(next?.anchor);
-    const gap = Number.isFinite(nextStart) ? Math.max(0.05, nextStart - start) : pulseSeconds;
+    const gap = Number.isFinite(nextStart) ? Math.max(0.05, nextStart - anchor) : pulseSeconds;
+    // Old behaviour: every note starts at the cluster anchor (grid stroke time).
+    // Preserved: each note keeps its detected onset; the anchor is kept as gridStart.
+    const startOf = note => (preserveOnsets ? detectedOnset(note, anchor) : anchor);
+    const extra = preserveOnsets ? { gridStart: anchor } : {};
 
     if (cluster.musicalRole === 'lead') {
       const sustain = Math.max(0.20, Math.min(0.85, gap * 0.92, pulseSeconds * 1.8));
-      cluster.notes = cluster.notes.map(note => ({
-        ...note,
-        start,
-        end: Math.max(start + 0.08, Math.min(Number(note.end || start + sustain), start + sustain)),
-        duration: Math.max(0.08, Math.min(Number(note.end || start + sustain), start + sustain) - start),
-      }));
+      cluster.notes = cluster.notes.map(note => {
+        const start = startOf(note);
+        return {
+          ...note,
+          ...extra,
+          start,
+          end: Math.max(start + 0.08, Math.min(Number(note.end || start + sustain), start + sustain)),
+          duration: Math.max(0.08, Math.min(Number(note.end || start + sustain), start + sustain) - start),
+        };
+      });
     } else {
       const decay = Math.max(0.13, Math.min(0.38, gap * 0.72, pulseSeconds * 0.78));
-      cluster.notes = cluster.notes.map(note => ({
-        ...note,
-        start,
-        end: start + decay,
-        duration: decay,
-      }));
+      cluster.notes = cluster.notes.map(note => {
+        const start = startOf(note);
+        return {
+          ...note,
+          ...extra,
+          start,
+          end: start + decay,
+          duration: decay,
+        };
+      });
     }
   }
   return clusters;
 }
 
-export function decodeGuitarPerformance(clusters, tempo = null) {
+export function decodeGuitarPerformance(clusters, tempo = null, options = {}) {
+  const preserveOnsets = options?.preserveOnsets ?? DECODER_PRESERVE_ONSETS;
   const ordered = [...(clusters || [])].sort((a, b) => Number(a.anchor) - Number(b.anchor));
   const preGroups = ordered.length;
   const preNotes = ordered.reduce((sum, cluster) => sum + (cluster.notes?.length || 0), 0);
@@ -284,7 +311,7 @@ export function decodeGuitarPerformance(clusters, tempo = null) {
     }
   }
 
-  applyArticulation(decoded, pulseSeconds);
+  applyArticulation(decoded, pulseSeconds, preserveOnsets);
 
   const postNotes = decoded.reduce((sum, cluster) => sum + (cluster.notes?.length || 0), 0);
   const roleCounts = decoded.reduce((acc, cluster) => {
@@ -297,6 +324,7 @@ export function decodeGuitarPerformance(clusters, tempo = null) {
     stats: {
       enabled: true,
       mode: 'guitar-performance-decoder-v1',
+      preserveOnsets,
       preMusicalOnsetGroups: preGroups,
       postMusicalOnsetGroups: decoded.length,
       preMusicalNotes: preNotes,

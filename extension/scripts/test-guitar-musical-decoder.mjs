@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { decodeGuitarPerformance } from '../src/guitarMusicalDecoder.js';
+import { decodeGuitarPerformance, DECODER_PRESERVE_ONSETS } from '../src/guitarMusicalDecoder.js';
 
 const note = (midi, confidence, extras = {}) => ({
   midi,
@@ -86,6 +86,57 @@ const tempo = { pulseBpm: 150 };
   const result = decodeGuitarPerformance(input, tempo);
   assert.equal(result.clusters.length, 1);
   assert.equal(result.stats.octaveSwitchesSuppressed, 1);
+}
+
+// EXP-01: onsets/pitches are preserved by default; grouping is unchanged.
+{
+  assert.equal(DECODER_PRESERVE_ONSETS, true, 'experiment default must preserve onsets');
+  // A strummed chord the tempo grid snapped to 0.50 s (start = grid time,
+  // originalStart = detected onset), followed by a lead note with no grid info.
+  const strum = [
+    { ...note(45, 0.80, { start: 0.50, end: 0.90, support: 'attack' }), originalStart: 0.462 },
+    { ...note(52, 0.78, { start: 0.50, end: 0.90, support: 'attack' }), originalStart: 0.478 },
+    { ...note(57, 0.82, { start: 0.50, end: 0.90, support: 'attack' }), originalStart: 0.495 },
+    { ...note(61, 0.79, { start: 0.50, end: 0.90, support: 'attack' }), originalStart: 0.531 },
+  ];
+  const input = () => [
+    { anchor: 0.50, guitarEarSupport: 'attack', rhythmSlotTime: 0.50, notes: strum.map(n => ({ ...n })) },
+    { anchor: 1.10, guitarEarSupport: 'attack', notes: [note(64, 0.85, { start: 1.137, end: 1.50, support: 'attack' })] },
+  ];
+  const expected = new Map([[45, 0.462], [52, 0.478], [57, 0.495], [61, 0.531]]);
+
+  const kept = decodeGuitarPerformance(input(), tempo);
+  const old = decodeGuitarPerformance(input(), tempo, { preserveOnsets: false });
+  assert.equal(kept.stats.preserveOnsets, true);
+  assert.equal(old.stats.preserveOnsets, false);
+
+  // Same clusters (=> same chordId in guitarEnginePhase2d), same roles, same pitches.
+  assert.equal(kept.clusters.length, old.clusters.length);
+  assert.equal(kept.clusters.length, 2);
+  kept.clusters.forEach((cluster, i) => {
+    assert.equal(cluster.musicalRole, old.clusters[i].musicalRole);
+    assert.equal(cluster.anchor, old.clusters[i].anchor);
+    assert.deepEqual(cluster.notes.map(n => n.midi), old.clusters[i].notes.map(n => n.midi));
+  });
+  assert.equal(kept.clusters[0].musicalRole, 'chord');
+  assert.deepEqual(kept.clusters[0].notes.map(n => n.midi), [45, 52, 57, 61]);
+
+  // New: detected onsets kept, grid time in gridStart, durations measured from own onset.
+  for (const n of kept.clusters[0].notes) {
+    assert.ok(Math.abs(n.start - expected.get(n.midi)) < 1e-9, `midi ${n.midi} onset ${n.start}`);
+    assert.equal(n.gridStart, 0.50);
+    assert.ok(Math.abs(n.end - n.start - n.duration) < 1e-9);
+  }
+  const lead = kept.clusters[1].notes[0];
+  assert.ok(Math.abs(lead.start - 1.137) < 1e-9, 'note without originalStart keeps its own start');
+  assert.equal(lead.gridStart, 1.10);
+
+  // Old behaviour (flag false): every note starts at the cluster anchor, no gridStart.
+  for (const n of old.clusters[0].notes) {
+    assert.equal(n.start, 0.50);
+    assert.equal(n.gridStart, undefined);
+  }
+  assert.equal(old.clusters[1].notes[0].start, 1.10);
 }
 
 console.log('GUITAR_MUSICAL_DECODER_OK');

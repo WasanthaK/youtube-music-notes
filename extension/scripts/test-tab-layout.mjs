@@ -178,6 +178,17 @@ test('same chordId stacks at one x; string 1 is the top row (§2.3.2, §2.3.4, �
   assert.equal(ev.speech, '0:01.0, chord: string 1 fret 0, string 2 fret 1, string 3 fret 0');
 });
 
+test('same chordId stacks even when onsets are spread over a strum (EXP-01 preserved onsets)', () => {
+  // A strum 120 ms wide: wider than the 65 ms fallback window, so only chordId keeps it together.
+  const chord = [6, 5, 4, 3].map((s, i) => ({ ...g(1.0 + i * 0.04, s, 2), chordId: 7, gridStart: 1.0 }));
+  const L = TL.layoutTab(guitarResult([...chord, g(3, 1, 0)]), WIDE);
+  const evs = L.lines[0].events;
+  assert.equal(evs.length, 2);
+  assert.equal(evs[0].notes.length, 4);
+  assert.ok(evs[0].notes.every(n => n.x === evs[0].x));
+  close(evs[0].t, 1.0); // x = min(start)
+});
+
 test('missing chordId groups within 65 ms of the first note (§2.3.3)', () => {
   const notes = [
     { ...g(2.000, 1, 0), chordId: undefined },

@@ -81,6 +81,13 @@ jobs:
         working-directory: extension
         run: node scripts/verify-models.mjs
 
+      - name: Test guitar isolation (beta), with the real separator model
+        working-directory: extension
+        timeout-minutes: 10
+        env:
+          REQUIRE_SEPARATOR_MODEL: '1'
+        run: node scripts/test-guitar-separator.mjs
+
       - name: Test Node transcription CLI
         working-directory: extension
         timeout-minutes: 15

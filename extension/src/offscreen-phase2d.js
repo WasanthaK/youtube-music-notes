@@ -1,5 +1,6 @@
 import { BasicPitch } from '@spotify/basic-pitch';
 import { analyzeGuitarEar } from './guitarEarBrowser.js';
+import { separateGuitarBuffer } from './guitarSeparatorBrowser.js';
 import { transcribeAudio } from './pipeline.js';
 
 const BASIC_PITCH_MODEL_URL = () => chrome.runtime.getURL('dist/models/basic-pitch/model.json');
@@ -110,19 +111,40 @@ async function analyseBlob(blob) {
   await reportProgress('Decoding captured audio locally…');
   const decoded = await decodeBlob(blob);
 
-  const basicPitchAudio = await resampleMono(decoded, 22050);
+  let basicPitchAudio = await resampleMono(decoded, 22050);
+  // Guitar isolation (beta, off by default): when the popup switch is on, the separator's guitar
+  // estimate replaces the captured audio for every later stage (tempo, Guitar Ear, Basic Pitch),
+  // the same way the accuracy test (eval-v1, separate=guitar_sep_v1_*) runs it. If it fails, the
+  // capture is analysed as usual and the result carries a warning.
+  let guitarEarSource = decoded;
+  let separation = null;
+  if (captureMeta?.isolateGuitar === true && (captureMeta.instrument || 'guitar') === 'guitar') {
+    await reportProgress('Isolating the guitar… 0%');
+    const sep = await separateGuitarBuffer(basicPitchAudio, (done, total) =>
+      reportProgress(`Isolating the guitar… ${Math.round((100 * done) / total)}%`));
+    if (sep.ok) {
+      const isolated = new AudioBuffer({ length: sep.samples.length, sampleRate: basicPitchAudio.sampleRate, numberOfChannels: 1 });
+      isolated.copyToChannel(sep.samples, 0);
+      basicPitchAudio = isolated;
+      guitarEarSource = isolated;
+      separation = { requested: true, applied: true, ...sep.info };
+    } else {
+      console.warn('Guitar isolation failed; analysing the captured audio instead.', sep.error);
+      separation = { requested: true, applied: false, error: sep.error, ...sep.info };
+    }
+  }
   return await transcribeAudio(
     {
       samples: basicPitchAudio.getChannelData(0),
       sampleRate: basicPitchAudio.sampleRate,
-      durationSeconds: basicPitchAudio.duration
+      durationSeconds: basicPitchAudio.duration,
+      separation
     },
     {
-      // Basic Pitch is given the original AudioBuffer, exactly as before the extraction;
-      // its channel 0 is input.samples.
+      // Basic Pitch is given the AudioBuffer itself; its channel 0 is input.samples.
       runBasicPitch: () => runBasicPitch(basicPitchAudio),
       // Guitar Ear needs a 16 kHz AudioBuffer; it is resampled only when the pipeline asks for it.
-      runGuitarEar: async () => analyzeGuitarEar(await resampleMono(decoded, 16000)),
+      runGuitarEar: async () => analyzeGuitarEar(await resampleMono(guitarEarSource, 16000)),
       reportProgress
     },
     captureMeta

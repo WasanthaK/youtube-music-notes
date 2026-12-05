@@ -95,6 +95,21 @@ check(/summary = \{ \.\.\.summary, separation: input\.separation \}/.test(read('
 check(/fetch-separator-model\.mjs/.test(read('package.json')), 'npm run build fetches the separator model');
 check(/separation: s\.separation \|\| null/.test(read('service-worker-diagnostic.js')) && /separation: summary\.separation \|\| null/.test(read('diagnostic-upload.js')), 'shared diagnostics record extra.separation');
 
+check(/isolated_audio_blob: lastIsolatedWav/.test(read('src/offscreen-phase2d.js')) && /lastIsolatedWav = encodeWav16\(sep\.samples/.test(read('src/offscreen-phase2d.js')), 'offscreen keeps the isolated guitar WAV with the local result only');
+check(!/ANALYSIS_READY', result: localResult/.test(read('src/offscreen-phase2d.js')), 'the isolated WAV is not sent in runtime messages');
+check(/id="transportTrack"/.test(read('result.html')) && /function initIsolatedTrack/.test(read('result.js')), 'result page offers Original audio: Captured mix / Isolated guitar');
+check(/id="downloadIsolatedAudio"/.test(read('result.html')), 'Downloads offers the isolated guitar WAV');
+{
+  // the WAV encoder writes a valid 16-bit mono header and clamps samples
+  const src = read('src/offscreen-phase2d.js');
+  const body = src.slice(src.indexOf('function encodeWav16'), src.indexOf('async function endRecording'));
+  const encodeWav16 = new Function(`${body}; return encodeWav16;`)();
+  const blob = encodeWav16(Float32Array.from([0, 0.5, -2, 1]), 22050);
+  const bytes = new DataView(await blob.arrayBuffer());
+  check(blob.size === 44 + 8 && bytes.getUint32(24, true) === 22050 && bytes.getUint16(34, true) === 16 && bytes.getInt16(48, true) === -32767 && bytes.getInt16(46, true) === 16384,
+    'WAV encoder: header (22050 Hz, 16-bit) and clamped samples');
+}
+
 console.log('real model (optional)');
 const candidates = [process.env.GUITAR_SEP_MODEL, path.join('.cache', 'separator', SEPARATOR_MODEL_NAME), path.join('dist', 'models', SEPARATOR_MODEL_NAME)].filter(Boolean);
 const modelPath = candidates.find(p => fs.existsSync(p));

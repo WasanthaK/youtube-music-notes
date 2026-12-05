@@ -128,6 +128,7 @@ async function analyseBlob(blob) {
       basicPitchAudio = isolated;
       guitarEarSource = isolated;
       separation = { requested: true, applied: true, ...sep.info };
+      lastIsolatedWav = encodeWav16(sep.samples, basicPitchAudio.sampleRate);
     } else {
       console.warn('Guitar isolation failed; analysing the captured audio instead.', sep.error);
       separation = { requested: true, applied: false, error: sep.error, ...sep.info };
@@ -151,6 +152,25 @@ async function analyseBlob(blob) {
   );
 }
 
+// Guitar isolation (beta): the separated guitar of the last analysis as a 16-bit mono WAV, kept only
+// in this extension's IndexedDB with the result so the result page can play it ("Isolated guitar").
+let lastIsolatedWav = null;
+
+function encodeWav16(samples, sampleRate) {
+  const n = samples.length;
+  const view = new DataView(new ArrayBuffer(44 + n * 2));
+  const ascii = (offset, text) => { for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i)); };
+  ascii(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); ascii(8, 'WAVE'); ascii(12, 'fmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); ascii(36, 'data'); view.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i += 1) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + 2 * i, Math.round(v * 32767), true);
+  }
+  return new Blob([view], { type: 'audio/wav' });
+}
+
 async function endRecording() {
   if (!recorder || recorder.state !== 'recording') throw new Error('No active recording.');
 
@@ -162,6 +182,7 @@ async function endRecording() {
   await audioContext?.close();
 
   const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+  lastIsolatedWav = null;
   const result = await analyseBlob(blob);
   // One id per analysis; the service worker is the only primary uploader.
   result.run_id = crypto.randomUUID();
@@ -171,8 +192,10 @@ async function endRecording() {
     captured_audio_blob: blob,
     captured_audio_mime_type: blob.type || 'audio/webm',
     captured_audio_size_bytes: blob.size,
-    captured_audio_local_only: true
+    captured_audio_local_only: true,
+    ...(lastIsolatedWav ? { isolated_audio_blob: lastIsolatedWav, isolated_audio_size_bytes: lastIsolatedWav.size } : {})
   };
+  lastIsolatedWav = null;
   await saveAnalysisResult(localResult);
   await chrome.runtime.sendMessage({ type: 'ANALYSIS_READY', result });
 

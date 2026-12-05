@@ -93,6 +93,7 @@ check((read('service_worker.js').match(/isolateGuitar: message\.isolateGuitar ==
 check(/captureMeta\?\.isolateGuitar === true/.test(read('src/offscreen-phase2d.js')), 'offscreen separates only when the switch is on');
 check(/summary = \{ \.\.\.summary, separation: input\.separation \}/.test(read('src/pipeline.js')), 'pipeline records summary.separation');
 check(/fetch-separator-model\.mjs/.test(read('package.json')), 'npm run build fetches the separator model');
+check(/separation: s\.separation \|\| null/.test(read('service-worker-diagnostic.js')) && /separation: summary\.separation \|\| null/.test(read('diagnostic-upload.js')), 'shared diagnostics record extra.separation');
 
 console.log('real model (optional)');
 const candidates = [process.env.GUITAR_SEP_MODEL, path.join('.cache', 'separator', SEPARATOR_MODEL_NAME), path.join('dist', 'models', SEPARATOR_MODEL_NAME)].filter(Boolean);

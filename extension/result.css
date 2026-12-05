@@ -151,6 +151,8 @@ svg.tabLine { cursor: pointer; }
 .segmented label:has(input:focus-visible:not(:checked)) { outline-color: var(--focus); }
 .segmented label:has(input:disabled) { color: var(--text-muted); background: var(--surface); cursor: not-allowed; }
 .transportSpeed { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.transportTrack { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.transportTrack[hidden] { display: none; }
 .transportSpeed input { width: 110px; height: 24px; margin: 0; accent-color: var(--accent); } /* 24 px target (WCAG 2.5.8) */
 .transportSpeed input:disabled { cursor: not-allowed; }
 .transportSpeedText, .transportLoopText { font: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -215,6 +217,7 @@ kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid
   .transportSpeed { grid-area: speed; justify-self: end; }
   .transportSpeed input { width: 72px; }
   .transportLoopGroup { grid-area: loop; justify-self: end; }
+  .transportTrack { grid-column: 1 / -1; justify-self: start; } /* own row when shown (isolated guitar runs only) */
   .transportLoopText { min-width: 0; }
   .segmented label { padding: 0 8px; }
   .transportHint { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -56,6 +56,9 @@ const noProgress = async () => {};
  * @param {Float32Array} input.samples  Mono samples at input.sampleRate (Basic Pitch rate, 22050 Hz).
  * @param {number} input.sampleRate     Sample rate of input.samples.
  * @param {number} input.durationSeconds Duration of the 22050 Hz audio in seconds.
+ * @param {object|null} [input.separation] Guitar isolation (beta) report from the host, or null when it
+ *        was not requested. When present it is copied to summary.separation; when it was requested but
+ *        failed, a warning is added (the host then passes the captured audio unchanged).
  * @param {object} deps
  * @param {(samples: Float32Array, sampleRate: number) => Promise<{frames: number[][], onsets: number[][], contours: number[][]}>} deps.runBasicPitch
  *        Runs Basic Pitch on the samples and returns its raw frame/onset/contour output.
@@ -134,10 +137,16 @@ export async function transcribeAudio(input, deps, options) {
     if (onStage) onStage('basic_pitch', result.raw);
   }
   if (onStage) onStage('final', notes);
+  if (input.separation) summary = { ...summary, separation: input.separation };
 
   const warnings = ['Automatic transcription is approximate on dense full mixes.'];
   if (instrument === 'guitar' && guitarEar && !guitarEar.available) {
     warnings.push(`Guitar Ear browser model unavailable: ${guitarEar.error || 'unknown error'}`);
+  }
+  if (input.separation?.applied === true) {
+    warnings.push('Guitar isolation (beta) was on: notes come from the separated guitar.');
+  } else if (input.separation?.requested) {
+    warnings.push(`Guitar isolation (beta) failed, so the full mix was analysed: ${input.separation.error || 'unknown error'}`);
   }
 
   return {

@@ -13,7 +13,7 @@ const GUITAR_EAR_RATE = 16000;
 const BENCHMARK_MODE = 'node-cli-v1';
 
 function usage() {
-  return `Usage: node tools/transcribe.mjs <in.wav> <out.json> [--instrument guitar|flute] [--no-guitar-ear] [--dump-stages]
+  return `Usage: node tools/transcribe.mjs <in.wav> <out.json> [--instrument guitar|flute] [--no-guitar-ear] [--dump-stages] [--separate MODEL.onnx]
        node tools/transcribe.mjs --notes-in <ref.json> <out.json> [--solver phrase|cluster]
 
 Runs the Chrome extension's transcription pipeline (transcribeAudio in src/pipeline.js) on a
@@ -37,6 +37,10 @@ WAV file and writes the same result object the extension produces, as JSON.
   --solver NAME         With --notes-in only: fretboard solver to run, phrase (whole-phrase Viterbi,
                         src/phraseSolver.js) or cluster (the original per-cluster solver). Default:
                         the pipeline's own choice, SOLVER in src/guitarEnginePhase2d.js.
+  --separate MODEL.onnx Guitar isolation (beta), as the extension's "Isolate guitar" switch: run the
+                        guitar-sep-v1 separator (src/guitarSeparatorCore.js, onnxruntime-node) on the
+                        22050 Hz audio first and analyse its guitar estimate in every later stage.
+                        Guitar only. The result's summary.separation records the model and hash.
   -h, --help            Show this help.
 
 Engines: Basic Pitch via @spotify/basic-pitch on the TensorFlow.js CPU backend (model from
@@ -60,7 +64,7 @@ class CliError extends Error {}
 
 function parseArgs(argv) {
   const positional = [];
-  const options = { instrument: 'guitar', guitarEar: true, dumpStages: false, notesIn: null, solver: null, help: false };
+  const options = { instrument: 'guitar', guitarEar: true, dumpStages: false, notesIn: null, solver: null, separate: null, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '-h' || arg === '--help') options.help = true;
@@ -70,6 +74,11 @@ function parseArgs(argv) {
       const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
       if (!value) throw new UsageError('--notes-in needs a file path');
       options.notesIn = value;
+    }
+    else if (arg === '--separate' || arg.startsWith('--separate=')) {
+      const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
+      if (!value) throw new UsageError('--separate needs a model file path');
+      options.separate = value;
     }
     else if (arg === '--solver' || arg.startsWith('--solver=')) {
       const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
@@ -87,9 +96,11 @@ function parseArgs(argv) {
   if (options.notesIn) {
     if (positional.length !== 1) throw new UsageError(`with --notes-in expected only <out.json>, got ${positional.length} argument${positional.length === 1 ? '' : 's'}`);
     if (options.dumpStages) throw new UsageError('--dump-stages cannot be combined with --notes-in (no pipeline stages run)');
+    if (options.separate) throw new UsageError('--separate cannot be combined with --notes-in (no audio is analysed)');
     [options.output] = positional;
     return options;
   }
+  if (options.separate && options.instrument !== 'guitar') throw new UsageError('--separate is for --instrument guitar only');
   if (options.solver) throw new UsageError('--solver is only supported with --notes-in (the full pipeline uses SOLVER in src/guitarEnginePhase2d.js)');
   if (positional.length !== 2) throw new UsageError(`expected <in.wav> and <out.json>, got ${positional.length} argument${positional.length === 1 ? '' : 's'}`);
   [options.input, options.output] = positional;
@@ -203,7 +214,7 @@ async function main() {
   if (!wav.frames) throw new CliError('WAV file contains no audio samples');
 
   log(`resampling to ${BASIC_PITCH_RATE} Hz`);
-  const basicPitchSamples = resample(wav.mono, wav.sampleRate, BASIC_PITCH_RATE);
+  let basicPitchSamples = resample(wav.mono, wav.sampleRate, BASIC_PITCH_RATE);
   // Mirrors offscreen-phase2d.js: durationSeconds is the duration of the 22050 Hz buffer.
   const durationSeconds = basicPitchSamples.length / BASIC_PITCH_RATE;
 
@@ -218,6 +229,18 @@ async function main() {
     const missing = error?.code === 'ERR_MODULE_NOT_FOUND' ? /Cannot find package '([^']+)'/.exec(error.message)?.[1] : null;
     if (missing) throw new CliError(`npm package "${missing}" is not installed; run npm install in extension/ first`);
     throw error;
+  }
+
+  // --separate: like offscreen-phase2d.js with the "Isolate guitar" switch on, the separated
+  // guitar replaces the audio for every later stage (Guitar Ear is resampled from it too).
+  let separation = null;
+  if (args.separate) {
+    const { separateGuitarNode } = await import('./lib/guitarSeparatorNode.mjs');
+    log(`isolating the guitar with ${args.separate}`);
+    const sep = await separateGuitarNode(basicPitchSamples, BASIC_PITCH_RATE, path.resolve(args.separate), { log });
+    basicPitchSamples = sep.samples;
+    separation = sep.info;
+    log(`separated in ${sep.info.seconds} s (${sep.info.chunks} chunks, sha256 ${sep.info.sha256.slice(0, 12)}…${sep.info.knownModel ? ', release sep-v1-pilot' : ''})`);
   }
 
   let lastPercent = -1;
@@ -237,7 +260,9 @@ async function main() {
         return { available: false, error: 'Guitar Ear disabled by --no-guitar-ear (node CLI).' };
       }
       log(`resampling to ${GUITAR_EAR_RATE} Hz for Guitar Ear`);
-      const guitarEarSamples = resample(wav.mono, wav.sampleRate, GUITAR_EAR_RATE);
+      const guitarEarSamples = separation
+        ? resample(basicPitchSamples, BASIC_PITCH_RATE, GUITAR_EAR_RATE)
+        : resample(wav.mono, wav.sampleRate, GUITAR_EAR_RATE);
       const { analyzeGuitarEarNode } = await import('./lib/guitarEarNode.mjs');
       const result = await analyzeGuitarEarNode(guitarEarSamples, GUITAR_EAR_RATE);
       if (result.available) {
@@ -265,7 +290,7 @@ async function main() {
   }
 
   const result = await transcribeAudio(
-    { samples: basicPitchSamples, sampleRate: BASIC_PITCH_RATE, durationSeconds },
+    { samples: basicPitchSamples, sampleRate: BASIC_PITCH_RATE, durationSeconds, separation },
     deps,
     options,
   );

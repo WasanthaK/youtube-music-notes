@@ -74,6 +74,7 @@ function diagnosticRowFromResult(result) {
       tempo: s.tempo || null,
       rhythm: s.rhythm || null,
       musical_decoder: s.musicalDecoder || null,
+      separation: s.separation || null, // guitar isolation (beta): null = switch off
       note_trace: (result.notes || []).map(note => ({
         start: Number(note.start || 0),
         end: Number(note.end || note.start || 0),

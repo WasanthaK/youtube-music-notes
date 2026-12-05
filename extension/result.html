@@ -30,6 +30,13 @@
           <label><input type="radio" name="transportSource" value="transcription" disabled /><span>Transcription</span></label>
           <label><input type="radio" name="transportSource" value="both" disabled /><span>Both</span></label>
         </fieldset>
+        <label class="transportTrack" id="transportTrackField" hidden>Original audio
+          <select id="transportTrack" aria-describedby="transportTrackHint">
+            <option value="captured">Captured mix</option>
+            <option value="isolated">Isolated guitar (beta)</option>
+          </select>
+          <span id="transportTrackHint" class="visually-hidden">Which recording Original and Both play: the captured mix, or the separator's guitar estimate used for these notes.</span>
+        </label>
         <label class="transportSpeed">
           <span class="visually-hidden">Speed</span>
           <input id="transportSpeed" type="range" min="0.5" max="1" step="0.05" value="1" disabled />
@@ -105,6 +112,7 @@
           <div class="downloadsRow">
             <button id="downloadJson" type="button" disabled>Download JSON</button>
             <button id="downloadOriginalAudio" type="button">Download captured audio</button>
+            <button id="downloadIsolatedAudio" type="button" hidden>Download isolated guitar (WAV)</button>
             <button id="downloadMidi" type="button" hidden>Download MIDI</button>
           </div>
           <p id="originalAudioMeta" class="helper"></p>

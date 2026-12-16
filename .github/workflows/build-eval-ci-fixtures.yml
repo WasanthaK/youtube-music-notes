@@ -1,0 +1,127 @@
+name: Build eval CI fixtures (S3-05)
+
+# Manual only. Builds the three CI clips of guitar-ear-training docs/EVALUATION.md section 6 on a
+# GitHub-hosted runner and commits them, with the baseline.json the accuracy check compares
+# against, to the branch it was started on:
+#   1. download GuitarSet (annotations + mono mic audio) from Zenodo record 3371780
+#   2. build_eval_sets.py --ci from the public training repo -> extension/test-fixtures/eval-ci/
+#   3. check eval/score_transcription.py is byte-identical to the training repo's scorer
+#   4. build the extension and run extension/scripts/eval-ci.sh --write-baseline (same script the
+#      gate runs, so the baseline comes from this Ubuntu job, never from Windows: EVALUATION.md 6.7)
+#   5. commit extension/test-fixtures/eval-ci/ to the branch (refuses to run on main)
+# Re-run it on a task branch whenever a change is meant to move the numbers; the PR must say why.
+on:
+  workflow_dispatch:
+    inputs:
+      training_ref:
+        description: 'guitar-ear-training ref (branch, tag or sha) for build_eval_sets.py and the scorer'
+        type: string
+        default: main
+      rebuild_clips:
+        description: 'Rebuild the clips from GuitarSet (false = keep the committed clips, only rewrite baseline.json)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-eval-ci-fixtures-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FIXTURES: extension/test-fixtures/eval-ci
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - name: Refuse main
+        if: github.ref == 'refs/heads/main' || github.ref_type != 'branch'
+        run: |
+          echo "Run this on a task branch, not ${GITHUB_REF}: it commits to the branch it runs on." >&2
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Checkout guitar-ear-training
+        uses: actions/checkout@v4
+        with:
+          repository: WasanthaK/guitar-ear-training
+          ref: ${{ inputs.training_ref }}
+          path: training
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python packages and FFmpeg
+        run: |
+          python -m pip install --quiet numpy mir_eval==0.8.2
+          command -v ffmpeg >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ffmpeg; }
+          ffmpeg -version | head -1
+          python -c "import numpy, scipy, mir_eval; print('numpy', numpy.__version__, 'scipy', scipy.__version__, 'mir_eval', mir_eval.__version__)"
+
+      - name: Scorer matches the training repo
+        run: |
+          sha256sum eval/score_transcription.py training/guitar_ear/score_transcription.py
+          if ! cmp -s eval/score_transcription.py training/guitar_ear/score_transcription.py; then
+            echo "eval/score_transcription.py differs from guitar-ear-training@${{ inputs.training_ref }}; copy it over first (EVALUATION.md 6.3)." >&2
+            exit 1
+          fi
+
+      - name: Download GuitarSet (Zenodo)
+        if: inputs.rebuild_clips
+        run: python training/guitar_ear/download_guitarset.py --dest "$RUNNER_TEMP/GuitarSet" --retries 4
+
+      - name: Build the CI clips (build_eval_sets.py --ci)
+        if: inputs.rebuild_clips
+        run: |
+          rm -f "$FIXTURES"/*.wav "$FIXTURES"/*.ref.json "$FIXTURES"/*.notes_in.json "$FIXTURES"/ATTRIBUTION.md
+          python training/guitar_ear/build_eval_sets.py --ci --guitarset "$RUNNER_TEMP/GuitarSet" --out "$FIXTURES"
+          ls -l "$FIXTURES"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extension/package.json
+
+      - name: Install and build the extension
+        working-directory: extension
+        run: |
+          npm install
+          npm run build
+
+      - name: Score the CI clips and write baseline.json
+        timeout-minutes: 20
+        run: |
+          rm -f "$FIXTURES/baseline.json"
+          bash extension/scripts/eval-ci.sh --write-baseline
+
+      - name: Gate passes against the new baseline
+        timeout-minutes: 20
+        run: bash extension/scripts/eval-ci.sh
+
+      - name: Commit the fixtures to ${{ github.ref_name }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$FIXTURES"
+          if git diff --cached --quiet; then
+            echo "Fixtures and baseline unchanged; nothing to commit."
+            exit 0
+          fi
+          git diff --cached --stat
+          git commit -m "S3-05: CI clips and baseline from build-eval-ci-fixtures run ${GITHUB_RUN_ID}" \
+            -m "training_ref=${{ inputs.training_ref }} rebuild_clips=${{ inputs.rebuild_clips }}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

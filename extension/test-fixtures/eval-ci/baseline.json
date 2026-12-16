@@ -1,0 +1,788 @@
+{
+  "schema": "guitar-ear-eval-results/v1",
+  "spec": "eval-v1",
+  "label": "ci",
+  "date": "2026-12-16",
+  "valid": true,
+  "provenance": {
+    "training_commit": "812b28d25e572165e17806d7ac63428af304489e",
+    "product_commit": "812b28d25e572165e17806d7ac63428af304489e",
+    "product_dirty": true,
+    "cli": "node tools/transcribe.mjs --instrument guitar --dump-stages",
+    "cli_benchmark_mode": "node-cli-v1",
+    "engine": [
+      "guitar-ear-v0.2d+basic-pitch-ensemble-v2-browser",
+      "guitar-ear-v0.2d+basic-pitch-ensemble-v2-browser-tempo-v1"
+    ],
+    "guitar_ear_model": "guitar-ear-v0.2d-hardneg.best.pt",
+    "guitar_ear_onnx_sha256": "f3f8ff172a53b9e015d5ceaca6173107eadf563b54779b646dde0146bd9094a1",
+    "node": "v22.23.5",
+    "npm_packages": {
+      "@spotify/basic-pitch": "1.0.1",
+      "@tensorflow/tfjs": null,
+      "onnxruntime-node": "1.29.0"
+    },
+    "python": "3.12.16",
+    "mir_eval": "0.8.2",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "matcher": "mir_eval",
+    "scorer_sha256": "b7e93d14765c591cab453182ba3ce052c111133edf877dea878fec741963d785",
+    "set_manifest_sha256": {
+      "ci": "ed52636d503bd0fd794e69b9527a45c785e0f3b74202c1ca139780b57737fe20"
+    },
+    "run_outputs_sha256": "fef7f3bd0e8ad39ea6e1f8b7661002db3323d7ae8aa9abe5007c650391cac22f",
+    "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+    "wall_seconds": null
+  },
+  "config": {
+    "onset_tolerance_s": 0.05,
+    "pitch_tolerance_cents": 50.0,
+    "offset_ratio_secondary": 0.2,
+    "offset_min_tolerance_s": 0.05,
+    "playable": {
+      "group_window_s": 0.05,
+      "max_span_frets": 4,
+      "max_fret": 24
+    },
+    "bootstrap": {
+      "resamples": 1000,
+      "seed": 20261129,
+      "ci": 0.95
+    }
+  },
+  "sets": {
+    "ci": {
+      "n_clips": 3,
+      "stages": {
+        "basic_pitch": {
+          "n_ref": 165,
+          "n_est": 687,
+          "precision": {
+            "mean": 0.21089549802120103,
+            "median": 0.20930232558139536,
+            "pooled": 0.22416302765647744,
+            "ci95_mean": [
+              0.17647058823529413,
+              0.24691358024691357
+            ],
+            "ci95_pooled": [
+              0.17647058823529413,
+              0.24691358024691357
+            ],
+            "n_clips_defined": 3
+          },
+          "recall": {
+            "mean": 0.9351823937292735,
+            "median": 0.9345794392523364,
+            "pooled": 0.9333333333333333,
+            "ci95_mean": [
+              0.8709677419354839,
+              1.0
+            ],
+            "ci95_pooled": [
+              0.8709677419354839,
+              1.0
+            ],
+            "n_clips_defined": 3
+          },
+          "f1": {
+            "mean": 0.34270833333333334,
+            "median": 0.33749999999999997,
+            "pooled": 0.3615023474178404,
+            "ci95_mean": [
+              0.3,
+              0.390625
+            ],
+            "ci95_pooled": [
+              0.3,
+              0.390625
+            ],
+            "n_clips_defined": 3
+          },
+          "precision_off": {
+            "mean": 0.1071929202344159,
+            "median": 0.14728682170542637,
+            "pooled": 0.12081513828238719,
+            "ci95_mean": [
+              0.026143790849673203,
+              0.14814814814814814
+            ],
+            "ci95_pooled": [
+              0.026143790849673203,
+              0.14814814814814814
+            ],
+            "n_clips_defined": 3
+          },
+          "recall_off": {
+            "mean": 0.4405996791686672,
+            "median": 0.5607476635514018,
+            "pooled": 0.503030303030303,
+            "ci95_mean": [
+              0.14814814814814814,
+              0.6129032258064516
+            ],
+            "ci95_pooled": [
+              0.14814814814814814,
+              0.6129032258064516
+            ],
+            "n_clips_defined": 3
+          },
+          "f1_off": {
+            "mean": 0.17210648148148147,
+            "median": 0.234375,
+            "pooled": 0.1948356807511737,
+            "ci95_mean": [
+              0.044444444444444446,
+              0.23750000000000002
+            ],
+            "ci95_pooled": [
+              0.044444444444444446,
+              0.23750000000000002
+            ],
+            "n_clips_defined": 3
+          },
+          "onset_err_ms": {
+            "median_pooled": -1.8893820861676236
+          }
+        },
+        "guitar_ear_gate": {
+          "n_ref": 165,
+          "n_est": 362,
+          "precision": {
+            "mean": 0.38698155261535544,
+            "median": 0.36619718309859156,
+            "pooled": 0.40607734806629836,
+            "ci95_mean": [
+              0.3636363636363636,
+              0.43111111111111117
+            ],
+            "ci95_pooled": [
+              0.36363636363636365,
+              0.4311111111111111
+            ],
+            "n_clips_defined": 3
+          },
+          "recall": {
+            "mean": 0.8812328558082753,
+            "median": 0.9065420560747663,
+            "pooled": 0.8909090909090909,
+            "ci95_mean": [
+              0.7741935483870966,
+              0.9629629629629629
+            ],
+            "ci95_pooled": [
+              0.7741935483870968,
+              0.9629629629629629
+            ],
+            "n_clips_defined": 3
+          },
+          "f1": {
+            "mean": 0.5365983183734305,
+            "median": 0.5306122448979591,
+            "pooled": 0.5578747628083491,
+            "ci95_mean": [
+              0.49484536082474245,
+              0.5843373493975903
+            ],
+            "ci95_pooled": [
+              0.4948453608247424,
+              0.5843373493975903
+            ],
+            "n_clips_defined": 3
+          },
+          "precision_off": {
+            "mean": 0.19857732252098448,
+            "median": 0.26666666666666666,
+            "pooled": 0.2265193370165746,
+            "ci95_mean": [
+              0.056338028169014086,
+              0.2727272727272727
+            ],
+            "ci95_pooled": [
+              0.056338028169014086,
+              0.2727272727272727
+            ],
+            "n_clips_defined": 3
+          },
+          "recall_off": {
+            "mean": 0.4298469909966242,
+            "median": 0.5607476635514018,
+            "pooled": 0.49696969696969695,
+            "ci95_mean": [
+              0.14814814814814814,
+              0.5806451612903226
+            ],
+            "ci95_pooled": [
+              0.14814814814814814,
+              0.5806451612903226
+            ],
+            "n_clips_defined": 3
+          },
+          "f1_off": {
+            "mean": 0.2714041522707704,
+            "median": 0.3614457831325301,
+            "pooled": 0.3111954459203036,
+            "ci95_mean": [
+              0.08163265306122448,
+              0.3711340206185567
+            ],
+            "ci95_pooled": [
+              0.08163265306122448,
+              0.3711340206185567
+            ],
+            "n_clips_defined": 3
+          },
+          "onset_err_ms": {
+            "median_pooled": -1.430793650793627
+          }
+        },
+        "decoder": {
+          "n_ref": 165,
+          "n_est": 225,
+          "precision": {
+            "mean": 0.5367601821090194,
+            "median": 0.5348837209302325,
+            "pooled": 0.56,
+            "ci95_mean": [
+              0.46428571428571425,
+              0.6111111111111112
+            ],
+            "ci95_pooled": [
+              0.4642857142857143,
+              0.6111111111111112
+            ],
+            "n_clips_defined": 3
+          },
+          "recall": {
+            "mean": 0.8081748716860767,
+            "median": 0.7419354838709677,
+            "pooled": 0.7636363636363637,
+            "ci95_mean": [
+              0.7196261682242989,
+              0.9629629629629629
+            ],
+            "ci95_pooled": [
+              0.719626168224299,
+              0.9629629629629629
+            ],
+            "n_clips_defined": 3
+          },
+          "f1": {
+            "mean": 0.6363572839088637,
+            "median": 0.6265060240963856,
+            "pooled": 0.6461538461538462,
+            "ci95_mean": [
+              0.6216216216216216,
+              0.6609442060085837
+            ],
+            "ci95_pooled": [
+              0.6216216216216216,
+              0.6609442060085837
+            ],
+            "n_clips_defined": 3
+          },
+          "precision_off": {
+            "mean": 0.3020487264673311,
+            "median": 0.35714285714285715,
+            "pooled": 0.3111111111111111,
+            "ci95_mean": [
+              0.10714285714285714,
+              0.44186046511627913
+            ],
+            "ci95_pooled": [
+              0.10714285714285714,
+              0.4418604651162791
+            ],
+            "n_clips_defined": 3
+          },
+          "recall_off": {
+            "mean": 0.4185620652307418,
+            "median": 0.4205607476635514,
+            "pooled": 0.42424242424242425,
+            "ci95_mean": [
+              0.2222222222222222,
+              0.6129032258064516
+            ],
+            "ci95_pooled": [
+              0.2222222222222222,
+              0.6129032258064516
+            ],
+            "n_clips_defined": 3
+          },
+          "f1_off": {
+            "mean": 0.3481193070623754,
+            "median": 0.38626609442060084,
+            "pooled": 0.3589743589743589,
+            "ci95_mean": [
+              0.14457831325301204,
+              0.5135135135135135
+            ],
+            "ci95_pooled": [
+              0.14457831325301204,
+              0.5135135135135135
+            ],
+            "n_clips_defined": 3
+          },
+          "onset_err_ms": {
+            "median_pooled": -1.5363696145120898
+          }
+        },
+        "final": {
+          "n_ref": 165,
+          "n_est": 225,
+          "precision": {
+            "mean": 0.5367601821090194,
+            "median": 0.5348837209302325,
+            "pooled": 0.56,
+            "ci95_mean": [
+              0.46428571428571425,
+              0.6111111111111112
+            ],
+            "ci95_pooled": [
+              0.4642857142857143,
+              0.6111111111111112
+            ],
+            "n_clips_defined": 3
+          },
+          "recall": {
+            "mean": 0.8081748716860767,
+            "median": 0.7419354838709677,
+            "pooled": 0.7636363636363637,
+            "ci95_mean": [
+              0.7196261682242989,
+              0.9629629629629629
+            ],
+            "ci95_pooled": [
+              0.719626168224299,
+              0.9629629629629629
+            ],
+            "n_clips_defined": 3
+          },
+          "f1": {
+            "mean": 0.6363572839088637,
+            "median": 0.6265060240963856,
+            "pooled": 0.6461538461538462,
+            "ci95_mean": [
+              0.6216216216216216,
+              0.6609442060085837
+            ],
+            "ci95_pooled": [
+              0.6216216216216216,
+              0.6609442060085837
+            ],
+            "n_clips_defined": 3
+          },
+          "precision_off": {
+            "mean": 0.3020487264673311,
+            "median": 0.35714285714285715,
+            "pooled": 0.3111111111111111,
+            "ci95_mean": [
+              0.10714285714285714,
+              0.44186046511627913
+            ],
+            "ci95_pooled": [
+              0.10714285714285714,
+              0.4418604651162791
+            ],
+            "n_clips_defined": 3
+          },
+          "recall_off": {
+            "mean": 0.4185620652307418,
+            "median": 0.4205607476635514,
+            "pooled": 0.42424242424242425,
+            "ci95_mean": [
+              0.2222222222222222,
+              0.6129032258064516
+            ],
+            "ci95_pooled": [
+              0.2222222222222222,
+              0.6129032258064516
+            ],
+            "n_clips_defined": 3
+          },
+          "f1_off": {
+            "mean": 0.3481193070623754,
+            "median": 0.38626609442060084,
+            "pooled": 0.3589743589743589,
+            "ci95_mean": [
+              0.14457831325301204,
+              0.5135135135135135
+            ],
+            "ci95_pooled": [
+              0.14457831325301204,
+              0.5135135135135135
+            ],
+            "n_clips_defined": 3
+          },
+          "tab_accuracy": {
+            "mean": 0.665262273957926,
+            "median": 0.5844155844155844,
+            "pooled": 0.6349206349206349,
+            "ci95_mean": [
+              0.5652173913043478,
+              0.8461538461538461
+            ],
+            "ci95_pooled": [
+              0.5652173913043478,
+              0.8461538461538461
+            ],
+            "n_clips_defined": 3
+          },
+          "tab_f1": {
+            "mean": 0.422579309233221,
+            "median": 0.38626609442060084,
+            "pooled": 0.41025641025641024,
+            "ci95_mean": [
+              0.3513513513513513,
+              0.5301204819277108
+            ],
+            "ci95_pooled": [
+              0.3513513513513513,
+              0.5301204819277108
+            ],
+            "n_clips_defined": 3
+          },
+          "playable_share": {
+            "mean": 1.0,
+            "median": 1.0,
+            "pooled": 1.0,
+            "ci95_mean": [
+              1.0,
+              1.0
+            ],
+            "ci95_pooled": [
+              1.0,
+              1.0
+            ],
+            "n_clips_defined": 3
+          },
+          "onset_err_ms": {
+            "median_pooled": -1.5363696145120898
+          }
+        },
+        "solver_only": {
+          "n_ref": 165,
+          "n_est": 165,
+          "tab_accuracy": {
+            "mean": 0.6516523558026924,
+            "median": 0.6451612903225806,
+            "pooled": 0.5575757575757576,
+            "ci95_mean": [
+              0.45794392523364486,
+              0.8518518518518517
+            ],
+            "ci95_pooled": [
+              0.45794392523364486,
+              0.8518518518518519
+            ],
+            "n_clips_defined": 3
+          },
+          "placed_share": {
+            "mean": 1.0,
+            "median": 1.0,
+            "pooled": 1.0,
+            "ci95_mean": [
+              1.0,
+              1.0
+            ],
+            "ci95_pooled": [
+              1.0,
+              1.0
+            ],
+            "n_clips_defined": 3
+          },
+          "playable_share": {
+            "mean": 1.0,
+            "median": 1.0,
+            "pooled": 1.0,
+            "ci95_mean": [
+              1.0,
+              1.0
+            ],
+            "ci95_pooled": [
+              1.0,
+              1.0
+            ],
+            "n_clips_defined": 3
+          }
+        },
+        "reference": {
+          "n_ref": 165,
+          "playable_share": {
+            "mean": 0.978494623655914,
+            "median": 1.0,
+            "pooled": 0.9878787878787879,
+            "ci95_mean": [
+              0.9354838709677419,
+              1.0
+            ],
+            "ci95_pooled": [
+              0.9354838709677419,
+              1.0
+            ],
+            "n_clips_defined": 3
+          }
+        }
+      }
+    }
+  },
+  "clips": [
+    {
+      "set": "ci",
+      "clip_id": "ci-funk-comp",
+      "duration": 10.0,
+      "stages": {
+        "basic_pitch": {
+          "n_ref": 107,
+          "n_est": 405,
+          "tp": 100,
+          "tp_off": 60,
+          "n_end_fixed": 0,
+          "precision": 0.24691358024691357,
+          "recall": 0.9345794392523364,
+          "f1": 0.390625,
+          "precision_off": 0.14814814814814814,
+          "recall_off": 0.5607476635514018,
+          "f1_off": 0.234375,
+          "onset_err_ms": 2.2278299319729022
+        },
+        "guitar_ear_gate": {
+          "n_ref": 107,
+          "n_est": 225,
+          "tp": 97,
+          "tp_off": 60,
+          "n_end_fixed": 0,
+          "precision": 0.4311111111111111,
+          "recall": 0.9065420560747663,
+          "f1": 0.5843373493975903,
+          "precision_off": 0.26666666666666666,
+          "recall_off": 0.5607476635514018,
+          "f1_off": 0.3614457831325301,
+          "onset_err_ms": 2.573480725623245
+        },
+        "decoder": {
+          "n_ref": 107,
+          "n_est": 126,
+          "tp": 77,
+          "tp_off": 45,
+          "n_end_fixed": 0,
+          "precision": 0.6111111111111112,
+          "recall": 0.719626168224299,
+          "f1": 0.6609442060085837,
+          "precision_off": 0.35714285714285715,
+          "recall_off": 0.4205607476635514,
+          "f1_off": 0.38626609442060084,
+          "onset_err_ms": 2.573480725623245
+        },
+        "final": {
+          "n_ref": 107,
+          "n_est": 126,
+          "tp": 77,
+          "tp_off": 45,
+          "n_end_fixed": 0,
+          "precision": 0.6111111111111112,
+          "recall": 0.719626168224299,
+          "f1": 0.6609442060085837,
+          "precision_off": 0.35714285714285715,
+          "recall_off": 0.4205607476635514,
+          "f1_off": 0.38626609442060084,
+          "onset_err_ms": 2.573480725623245,
+          "tab_pairs": 77,
+          "tab_correct": 45,
+          "n_playable": 126,
+          "tab_accuracy": 0.5844155844155844,
+          "tab_f1": 0.38626609442060084,
+          "playable_share": 1.0
+        },
+        "solver_only": {
+          "n_ref": 107,
+          "n_est": 107,
+          "tab_pairs": 107,
+          "tab_correct": 49,
+          "n_placed": 107,
+          "n_playable": 107,
+          "tab_accuracy": 0.45794392523364486,
+          "placed_share": 1.0,
+          "playable_share": 1.0
+        },
+        "reference": {
+          "n_ref": 107,
+          "n_playable": 107,
+          "playable_share": 1.0
+        }
+      }
+    },
+    {
+      "set": "ci",
+      "clip_id": "ci-jazz-comp",
+      "duration": 10.0,
+      "stages": {
+        "basic_pitch": {
+          "n_ref": 27,
+          "n_est": 153,
+          "tp": 27,
+          "tp_off": 4,
+          "n_end_fixed": 0,
+          "precision": 0.17647058823529413,
+          "recall": 1.0,
+          "f1": 0.3,
+          "precision_off": 0.026143790849673203,
+          "recall_off": 0.14814814814814814,
+          "f1_off": 0.044444444444444446,
+          "onset_err_ms": -12.735045351474295
+        },
+        "guitar_ear_gate": {
+          "n_ref": 27,
+          "n_est": 71,
+          "tp": 26,
+          "tp_off": 4,
+          "n_end_fixed": 0,
+          "precision": 0.36619718309859156,
+          "recall": 0.9629629629629629,
+          "f1": 0.5306122448979591,
+          "precision_off": 0.056338028169014086,
+          "recall_off": 0.14814814814814814,
+          "f1_off": 0.08163265306122448,
+          "onset_err_ms": -12.555249433107596
+        },
+        "decoder": {
+          "n_ref": 27,
+          "n_est": 56,
+          "tp": 26,
+          "tp_off": 6,
+          "n_end_fixed": 0,
+          "precision": 0.4642857142857143,
+          "recall": 0.9629629629629629,
+          "f1": 0.6265060240963856,
+          "precision_off": 0.10714285714285714,
+          "recall_off": 0.2222222222222222,
+          "f1_off": 0.14457831325301204,
+          "onset_err_ms": -12.555249433107596
+        },
+        "final": {
+          "n_ref": 27,
+          "n_est": 56,
+          "tp": 26,
+          "tp_off": 6,
+          "n_end_fixed": 0,
+          "precision": 0.4642857142857143,
+          "recall": 0.9629629629629629,
+          "f1": 0.6265060240963856,
+          "precision_off": 0.10714285714285714,
+          "recall_off": 0.2222222222222222,
+          "f1_off": 0.14457831325301204,
+          "onset_err_ms": -12.555249433107596,
+          "tab_pairs": 26,
+          "tab_correct": 22,
+          "n_playable": 56,
+          "tab_accuracy": 0.8461538461538461,
+          "tab_f1": 0.5301204819277108,
+          "playable_share": 1.0
+        },
+        "solver_only": {
+          "n_ref": 27,
+          "n_est": 27,
+          "tab_pairs": 27,
+          "tab_correct": 23,
+          "n_placed": 27,
+          "n_playable": 27,
+          "tab_accuracy": 0.8518518518518519,
+          "placed_share": 1.0,
+          "playable_share": 1.0
+        },
+        "reference": {
+          "n_ref": 27,
+          "n_playable": 27,
+          "playable_share": 1.0
+        }
+      }
+    },
+    {
+      "set": "ci",
+      "clip_id": "ci-rock-solo",
+      "duration": 10.0,
+      "stages": {
+        "basic_pitch": {
+          "n_ref": 31,
+          "n_est": 129,
+          "tp": 27,
+          "tp_off": 19,
+          "n_end_fixed": 0,
+          "precision": 0.20930232558139536,
+          "recall": 0.8709677419354839,
+          "f1": 0.33749999999999997,
+          "precision_off": 0.14728682170542637,
+          "recall_off": 0.6129032258064516,
+          "f1_off": 0.23750000000000002,
+          "onset_err_ms": -4.957904761904608
+        },
+        "guitar_ear_gate": {
+          "n_ref": 31,
+          "n_est": 66,
+          "tp": 24,
+          "tp_off": 18,
+          "n_end_fixed": 0,
+          "precision": 0.36363636363636365,
+          "recall": 0.7741935483870968,
+          "f1": 0.4948453608247424,
+          "precision_off": 0.2727272727272727,
+          "recall_off": 0.5806451612903226,
+          "f1_off": 0.3711340206185567,
+          "onset_err_ms": -4.932564625850233
+        },
+        "decoder": {
+          "n_ref": 31,
+          "n_est": 43,
+          "tp": 23,
+          "tp_off": 19,
+          "n_end_fixed": 0,
+          "precision": 0.5348837209302325,
+          "recall": 0.7419354838709677,
+          "f1": 0.6216216216216216,
+          "precision_off": 0.4418604651162791,
+          "recall_off": 0.6129032258064516,
+          "f1_off": 0.5135135135135135,
+          "onset_err_ms": -4.907224489795858
+        },
+        "final": {
+          "n_ref": 31,
+          "n_est": 43,
+          "tp": 23,
+          "tp_off": 19,
+          "n_end_fixed": 0,
+          "precision": 0.5348837209302325,
+          "recall": 0.7419354838709677,
+          "f1": 0.6216216216216216,
+          "precision_off": 0.4418604651162791,
+          "recall_off": 0.6129032258064516,
+          "f1_off": 0.5135135135135135,
+          "onset_err_ms": -4.907224489795858,
+          "tab_pairs": 23,
+          "tab_correct": 13,
+          "n_playable": 43,
+          "tab_accuracy": 0.5652173913043478,
+          "tab_f1": 0.3513513513513513,
+          "playable_share": 1.0
+        },
+        "solver_only": {
+          "n_ref": 31,
+          "n_est": 31,
+          "tab_pairs": 31,
+          "tab_correct": 20,
+          "n_placed": 31,
+          "n_playable": 31,
+          "tab_accuracy": 0.6451612903225806,
+          "placed_share": 1.0,
+          "playable_share": 1.0
+        },
+        "reference": {
+          "n_ref": 31,
+          "n_playable": 29,
+          "playable_share": 0.9354838709677419
+        }
+      }
+    }
+  ],
+  "invalid": []
+}

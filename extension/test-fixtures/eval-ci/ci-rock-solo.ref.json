@@ -1,0 +1,237 @@
+{
+  "clip_id": "ci-rock-solo",
+  "source": "guitarset",
+  "ratio_db": null,
+  "sample_rate": 44100,
+  "duration": 10.0,
+  "notes": [
+    {
+      "start": 0.008563,
+      "end": 0.281398,
+      "midi": 69,
+      "string": 1,
+      "fret": 5
+    },
+    {
+      "start": 0.495774,
+      "end": 0.646704,
+      "midi": 66,
+      "string": 2,
+      "fret": 7
+    },
+    {
+      "start": 0.651058,
+      "end": 0.836817,
+      "midi": 64,
+      "string": 2,
+      "fret": 5
+    },
+    {
+      "start": 0.980196,
+      "end": 1.200785,
+      "midi": 69,
+      "string": 1,
+      "fret": 5
+    },
+    {
+      "start": 1.201874,
+      "end": 1.410854,
+      "midi": 69,
+      "string": 1,
+      "fret": 5
+    },
+    {
+      "start": 2.557588,
+      "end": 3.062622,
+      "midi": 72,
+      "string": 1,
+      "fret": 8
+    },
+    {
+      "start": 2.558291,
+      "end": 2.854346,
+      "midi": 72,
+      "string": 2,
+      "fret": 13
+    },
+    {
+      "start": 3.068087,
+      "end": 3.172577,
+      "midi": 69,
+      "string": 1,
+      "fret": 5
+    },
+    {
+      "start": 3.22777,
+      "end": 3.465774,
+      "midi": 66,
+      "string": 2,
+      "fret": 7
+    },
+    {
+      "start": 3.476341,
+      "end": 3.725956,
+      "midi": 69,
+      "string": 1,
+      "fret": 5
+    },
+    {
+      "start": 4.166727,
+      "end": 4.335071,
+      "midi": 66,
+      "string": 2,
+      "fret": 7
+    },
+    {
+      "start": 4.340808,
+      "end": 4.543983,
+      "midi": 64,
+      "string": 2,
+      "fret": 5
+    },
+    {
+      "start": 4.628246,
+      "end": 4.85464,
+      "midi": 69,
+      "string": 1,
+      "fret": 5
+    },
+    {
+      "start": 4.871806,
+      "end": 5.051761,
+      "midi": 69,
+      "string": 1,
+      "fret": 5
+    },
+    {
+      "start": 6.222259,
+      "end": 6.378994,
+      "midi": 66,
+      "string": 2,
+      "fret": 7
+    },
+    {
+      "start": 6.45947,
+      "end": 6.6104,
+      "midi": 69,
+      "string": 1,
+      "fret": 5
+    },
+    {
+      "start": 6.6126,
+      "end": 6.717089,
+      "midi": 72,
+      "string": 1,
+      "fret": 8
+    },
+    {
+      "start": 6.693915,
+      "end": 6.868064,
+      "midi": 67,
+      "string": 2,
+      "fret": 8
+    },
+    {
+      "start": 6.693915,
+      "end": 6.862259,
+      "midi": 67,
+      "string": 3,
+      "fret": 12
+    },
+    {
+      "start": 6.917928,
+      "end": 7.086273,
+      "midi": 64,
+      "string": 2,
+      "fret": 5
+    },
+    {
+      "start": 7.157611,
+      "end": 7.79616,
+      "midi": 62,
+      "string": 3,
+      "fret": 7
+    },
+    {
+      "start": 7.833779,
+      "end": 8.002123,
+      "midi": 62,
+      "string": 3,
+      "fret": 7
+    },
+    {
+      "start": 8.007429,
+      "end": 8.175774,
+      "midi": 60,
+      "string": 3,
+      "fret": 5
+    },
+    {
+      "start": 8.294391,
+      "end": 8.480151,
+      "midi": 62,
+      "string": 3,
+      "fret": 7
+    },
+    {
+      "start": 8.522033,
+      "end": 8.701987,
+      "midi": 60,
+      "string": 3,
+      "fret": 5
+    },
+    {
+      "start": 8.945343,
+      "end": 9.067248,
+      "midi": 63,
+      "string": 2,
+      "fret": 4
+    },
+    {
+      "start": 9.072259,
+      "end": 9.629538,
+      "midi": 64,
+      "string": 2,
+      "fret": 5
+    },
+    {
+      "start": 9.707339,
+      "end": 9.811829,
+      "midi": 63,
+      "string": 3,
+      "fret": 8
+    },
+    {
+      "start": 9.812486,
+      "end": 9.940196,
+      "midi": 62,
+      "string": 3,
+      "fret": 7
+    },
+    {
+      "start": 9.834232,
+      "end": 9.903892,
+      "midi": 50,
+      "string": 4,
+      "fret": 0
+    },
+    {
+      "start": 9.942282,
+      "end": 10.0,
+      "midi": 61,
+      "string": 3,
+      "fret": 6
+    }
+  ],
+  "spec": "eval-v1",
+  "gs_track": "04_Rock1-130-A_solo",
+  "truncated": false,
+  "stats": {
+    "notes": 31,
+    "tab_invalid": 0,
+    "overlap_truncated": 0,
+    "duplicates_dropped": 0,
+    "unison_pairs": 2
+  },
+  "excerpt_start_s": 0.0
+}

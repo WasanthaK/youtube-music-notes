@@ -93,9 +93,12 @@ jobs:
       - name: Prepare extension package
         run: bash extension/scripts/package-extension.sh extension-package
 
+      - name: Read version
+        run: echo "VERSION=$(node -p "require('./extension/manifest.json').version")" >> "$GITHUB_ENV"
+
       - name: Upload extension
         uses: actions/upload-artifact@v4
         with:
-          name: youtube-music-notes-v0.5.7-musical-guitar-decoder
+          name: youtube-music-notes-v${{ env.VERSION }}
           path: extension-package/
           if-no-files-found: error

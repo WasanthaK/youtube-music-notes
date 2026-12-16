@@ -1,0 +1,33 @@
+# Supabase
+
+The extension and the web page use one Supabase project. This folder keeps its server code in git.
+
+## Functions
+
+| Function | Called by | What it does |
+|---|---|---|
+| `transcription-critic` | the extension's **Analyse with AI** button (`extension/critic.js`) | Sends the detected notes (no audio) to OpenAI and returns a structured critique. Checks the publishable key, the source, the duration (5 to 120 s) and the note count (1 to 400). |
+| `music-teacher` | `web/src/main.js` | Answers a signed-in user's question about a MusicDocument with OpenAI or Gemini, with daily and monthly limits per plan. Uses the `profiles` and `ai_usage_events` tables. |
+
+Both were copied from the live project on 16 Dec 2026 (transcription-critic version 4, music-teacher version 5).
+
+Secrets are set in the Supabase dashboard, never in this repo: `OPENAI_API_KEY`, `GEMINI_API_KEY`, and optionally `OPENAI_MODEL`, `OPENAI_CRITIC_MODEL` and `GEMINI_MODEL`. Supabase provides the project URL and keys itself.
+
+To deploy a change: `supabase functions deploy transcription-critic --no-verify-jwt` (both functions run with JWT verification off and check access themselves).
+
+## Migrations
+
+`migrations/20261216000000_diagnostics_insert_only.sql` makes `transcription_diagnostics` write-only for the extension:
+
+- anonymous clients can only INSERT, and cannot read, change or delete rows;
+- a row must come from `chrome-extension-browser`, carry no `user_id`, and keep `extra` under 512 KB;
+- a generated `run_id` column (from `extra.run_id`, sent since S1-10) is unique, so a retry can't add a second row;
+- every older policy on the table is dropped first, so none can widen access.
+
+It was tested on Postgres 16 against a copy of the table with an old "allow all" policy: a normal row is accepted; a repeated run_id, another source, a user_id, and a 600 KB row are refused; select, update and delete are refused; running it twice is safe.
+
+**Not yet applied.** The table's real schema isn't in this repo yet, because the database couldn't be read from here. Before applying:
+
+1. Run `supabase db dump --schema public > supabase/schema.sql` and commit it.
+2. Check that the table has the `source`, `user_id` and `extra` columns, and that no two rows share an `extra.run_id`.
+3. Apply with `supabase db push`, then run one capture with **Share diagnostics** on and check that exactly one row arrives.

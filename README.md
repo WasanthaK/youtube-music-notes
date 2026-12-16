@@ -1,19 +1,19 @@
 # YouTube Music Notes
 
-YouTube Music Notes is a Manifest V3 Chrome extension (version 0.5.7). On a YouTube or YouTube Music tab, it restarts the video, records the first 90 seconds of the tab audio, and transcribes the guitar into six-string TAB with string and fret positions. All analysis runs in Chrome. The audio is not uploaded.
+YouTube Music Notes is a Manifest V3 Chrome extension (version 0.6.0). On a YouTube or YouTube Music tab, it records 30, 60 or 90 seconds of the tab audio from where the video is, and transcribes the guitar into six-string TAB with string and fret positions. All analysis runs in Chrome. The audio is not uploaded.
 
 ## What it does
 
-- Records the first 90 seconds of the current tab (0:00 to 1:30). The video restarts from the beginning.
-- For guitar, produces six-string TAB with a string and fret for each note.
-- For flute, produces a simple single-line melody on a staff.
+- Records 30, 60 or 90 seconds of the current tab, starting from where the video is. A benchmark under **Advanced** records 0:00 to 1:30 instead, from the start of the video.
+- For guitar, produces six-string TAB with a string and fret for each note, placed by time, with bar lines from the detected tempo.
+- For flute, produces a simple single-line melody on a staff, on the same time axis.
+- **Isolate guitar (beta)**, under **Advanced**, separates the guitar from the band before transcribing. It is off by default and adds time to each capture.
 - Opens a result page with:
-  - the guitar TAB and a note table;
-  - playback of the transcription and of the original captured audio, including 0.75x speed;
-  - MIDI and JSON export;
-  - an **Analyze with AI** button (see Privacy).
+  - the TAB, where you can click a note to jump to it or drag to set a loop;
+  - one playback bar for the original audio, the transcription or both, at 0.50x to 1.00x speed;
+  - a **Diagnostics** panel, closed by default, with the run summary, the detected-notes table, an **Analyse with AI** button (see Privacy) and JSON, audio and MIDI downloads.
 
-Two models run in the browser. Spotify Basic Pitch detects pitch, and it is bundled in the extension. Guitar Ear v0.2d is the project's own small ONNX model. It detects guitar presence and string attacks, and it runs with ONNX Runtime Web. Tempo and beat estimation, a musical decoder and a fretboard position solver run after them.
+Two models always run in the browser. Spotify Basic Pitch detects pitch, and it is bundled in the extension. Guitar Ear v0.2d is the project's own small ONNX model. It detects guitar presence and string attacks, and it runs with ONNX Runtime Web. With **Isolate guitar** on, a third model, the project's guitar separator, runs first. Tempo and beat estimation, a musical decoder and a whole-phrase fretboard solver run after them.
 
 ## Install
 
@@ -22,7 +22,7 @@ There is no Chrome Web Store listing. Use one of these two methods.
 ### Option 1: Download the build artifact
 
 1. In the repository's GitHub Actions tab, open a successful run of the **Build Chrome extension** workflow.
-2. Download the artifact named `youtube-music-notes-v0.5.7-musical-guitar-decoder`.
+2. Download the artifact named `youtube-music-notes-v0.6.0`. Each published release also has this zip under **Releases**.
 3. Unzip it. The folder contains `manifest.json`.
 4. Open `chrome://extensions` and turn on **Developer mode**.
 5. Click **Load unpacked** and select the unzipped folder.
@@ -38,13 +38,12 @@ The CI workflow uses Node.js 22.
 
 ## Use
 
-1. Open a video on YouTube or YouTube Music in Chrome.
+1. Open a video on YouTube or YouTube Music in Chrome, and move to where you want to start.
 2. Click the extension icon.
-3. Choose the **Instrument**: Guitar or Flute.
-4. Check the **Mode**. The popup offers **Arrange melody for instrument** and **Transcribe recorded part**.
-5. Click **Transcribe first 90 seconds**.
-6. Wait while the section is recorded and analyzed.
-7. A result tab opens.
+3. Choose the **Instrument** (Guitar or Flute) and the **Length** (30, 60 or 90 s).
+4. Click **Capture 90 s from 1:23** (the button shows your length and start time).
+5. Wait while the section is recorded and analysed. **Stop and analyse** ends the recording early.
+6. Click **Open result**.
 
 ## Privacy
 
@@ -52,47 +51,36 @@ The CI workflow uses Node.js 22.
 
 **What leaves the machine.**
 
-- **Analyze with AI** runs only when you click it. It sends the detected notes, a summary of the run, the engine name, the video title and the duration to a Supabase Edge Function. The function calls OpenAI. Audio is not sent.
+- **Analyse with AI** runs only when you click it. It sends the detected notes, a summary of the run, the engine name, the video title and the duration to a Supabase Edge Function. The function calls OpenAI. Audio is not sent.
 - **Share diagnostics** is a checkbox in the popup. It is off by default. When it is on, each run uploads a row to a Supabase table. The row holds the YouTube video ID and URL, the video title, run metrics and note counts, the full list of detected notes (timing, pitch, confidence, string and fret), tempo and rhythm data, the browser user agent, and a compact model summary. Audio is not sent. The row has no account field, but it does identify the video.
 
 ## Limits
 
 - Automatic transcription is imperfect. Dense mixes, distorted guitar, heavy reverb and vocals can produce errors.
-- Only the first 90 seconds are transcribed.
-- Timing is not yet quantized into bars.
+- Each capture is at most 90 seconds.
+- Notes keep their detected timing; they are not quantized to the beat.
+- Isolate guitar is a beta. It is slower, and its weights are licensed for non-commercial use only (see `extension/NOTICE-separator.md`).
 - The TAB cannot be edited.
 
 ## Development
 
-Run these commands from the `extension/` folder. They are the commands in `.github/workflows/build-extension.yml`, in workflow order.
-
-Before the build:
+The CI workflow uses Node.js 22. From the `extension/` folder:
 
 1. `npm install`
-2. `node scripts/check-version.mjs`
-3. `node scripts/test-tempo-analysis.mjs`
-4. `node scripts/test-rhythm-stroke-merge.mjs`
-5. `node scripts/test-guitar-musical-decoder.mjs`
+2. `npm run build`
 
-Build:
+The tests are the `node scripts/test-*.mjs` steps in `.github/workflows/build-extension.yml`; run them in the order listed there. After the build, the workflow verifies the models, runs the Node transcription CLI test, checks accuracy on three short GuitarSet clips, validates the package inputs, and uploads the package as the build artifact.
 
-6. `npm run build` (runs `vite build`, then `node scripts/copy-ort-assets.mjs`, then `node scripts/copy-basic-pitch-model.mjs`)
-
-After the build:
-
-7. `node scripts/verify-models.mjs`
-8. `node scripts/validate-v054.mjs`
-
-The workflow then copies the extension files and `dist/` into a package folder and uploads it as the build artifact.
+To make a release, run the **Release Chrome extension** workflow. It is a dry run by default. With `dry_run` off, it publishes `youtube-music-notes-v<version>.zip` with the notes in `RELEASE_NOTES_v<version>.md`.
 
 ## Repository layout
 
 - `extension/`: the extension, which is the product.
 - `backend/`: the original Python/FastAPI prototype. The extension no longer uses it.
-- `research/guitar_ear/`: early model experiments. Training now lives in a separate private repository.
+- `research/guitar_ear/`: early model experiments. Training and evaluation now live in [WasanthaK/guitar-ear-training](https://github.com/WasanthaK/guitar-ear-training).
 - `web/`: a small site deployed to GitHub Pages.
 - `docs/`: architecture notes and benchmarks.
-- `RELEASE_NOTES_*.md`: release notes for earlier versions.
+- `RELEASE_NOTES_*.md`: release notes for each version.
 
 For the architecture, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Parts of that file describe the earlier server-based design, so read it as background.
 

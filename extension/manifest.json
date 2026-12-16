@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube Music Notes",
-  "version": "0.5.7",
+  "version": "0.6.0",
   "description": "Capture 30, 60 or 90 s of a YouTube video from where you are, transcribe the guitar locally in Chrome and render playable TAB.",
   "permissions": [
     "activeTab",

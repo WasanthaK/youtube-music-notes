@@ -11,11 +11,6 @@ name: Build eval CI fixtures (S3-05)
 #   5. commit extension/test-fixtures/eval-ci/ to the branch (refuses to run on main)
 # Re-run it on a task branch whenever a change is meant to move the numbers; the PR must say why.
 on:
-  # TEMPORARY bootstrap trigger: a dispatch-only workflow can't be started until it is on main.
-  # Removed again before review.
-  push:
-    branches: [sprint/S3-05-ci-accuracy]
-    paths: [.github/workflows/build-eval-ci-fixtures.yml]
   workflow_dispatch:
     inputs:
       training_ref:
@@ -59,7 +54,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: WasanthaK/guitar-ear-training
-          ref: ${{ inputs.training_ref || 'main' }}
+          ref: ${{ inputs.training_ref }}
           path: training
           persist-credentials: false
 
@@ -79,16 +74,16 @@ jobs:
         run: |
           sha256sum eval/score_transcription.py training/guitar_ear/score_transcription.py
           if ! cmp -s eval/score_transcription.py training/guitar_ear/score_transcription.py; then
-            echo "eval/score_transcription.py differs from guitar-ear-training@${{ inputs.training_ref || 'main' }}; copy it over first (EVALUATION.md 6.3)." >&2
+            echo "eval/score_transcription.py differs from guitar-ear-training@${{ inputs.training_ref }}; copy it over first (EVALUATION.md 6.3)." >&2
             exit 1
           fi
 
       - name: Download GuitarSet (Zenodo)
-        if: github.event_name != 'workflow_dispatch' || inputs.rebuild_clips
+        if: inputs.rebuild_clips
         run: python training/guitar_ear/download_guitarset.py --dest "$RUNNER_TEMP/GuitarSet" --retries 4
 
       - name: Build the CI clips (build_eval_sets.py --ci)
-        if: github.event_name != 'workflow_dispatch' || inputs.rebuild_clips
+        if: inputs.rebuild_clips
         run: |
           rm -f "$FIXTURES"/*.wav "$FIXTURES"/*.ref.json "$FIXTURES"/*.notes_in.json "$FIXTURES"/ATTRIBUTION.md
           python training/guitar_ear/build_eval_sets.py --ci --guitarset "$RUNNER_TEMP/GuitarSet" --out "$FIXTURES"
@@ -128,5 +123,5 @@ jobs:
           fi
           git diff --cached --stat
           git commit -m "S3-05: CI clips and baseline from build-eval-ci-fixtures run ${GITHUB_RUN_ID}" \
-            -m "training_ref=${{ inputs.training_ref || 'main' }} event=${{ github.event_name }}"
+            -m "training_ref=${{ inputs.training_ref }} rebuild_clips=${{ inputs.rebuild_clips }}"
           git push origin "HEAD:${GITHUB_REF_NAME}"

@@ -95,7 +95,8 @@ check(/summary = \{ \.\.\.summary, separation: input\.separation \}/.test(read('
 check(/fetch-separator-model\.mjs/.test(read('package.json')), 'npm run build fetches the separator model');
 check(/separation: s\.separation \|\| null/.test(read('service-worker-diagnostic.js')) && /separation: summary\.separation \|\| null/.test(read('diagnostic-upload.js')), 'shared diagnostics record extra.separation');
 
-check(/isolated_audio_blob: lastIsolatedWav/.test(read('src/offscreen-phase2d.js')) && /lastIsolatedWav = encodeWav16\(sep\.samples/.test(read('src/offscreen-phase2d.js')), 'offscreen keeps the isolated guitar WAV with the local result only');
+check(/const isolatedWav = lastIsolatedWav;/.test(read('src/offscreen-phase2d.js')) && /isolated_audio_blob: isolatedWav/.test(read('src/offscreen-phase2d.js')) && /lastIsolatedWav = encodeWav16\(sep\.samples/.test(read('src/offscreen-phase2d.js')), 'offscreen keeps the isolated guitar WAV with the local result');
+check(/if \(captureMeta\?\.shareAudio === true && captureMeta\?\.videoId\)/.test(read('src/offscreen-phase2d.js')), 'the isolated WAV leaves the browser only with Share audio on (DIAG-02)');
 check(!/ANALYSIS_READY', result: localResult/.test(read('src/offscreen-phase2d.js')), 'the isolated WAV is not sent in runtime messages');
 check(/id="transportTrack"/.test(read('result.html')) && /function initIsolatedTrack/.test(read('result.js')), 'result page offers Original audio: Captured mix / Isolated guitar');
 check(/id="downloadIsolatedAudio"/.test(read('result.html')), 'Downloads offers the isolated guitar WAV');

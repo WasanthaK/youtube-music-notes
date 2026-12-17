@@ -1568,6 +1568,7 @@ function initTransport(res) {
     });
     transport.audio = audio;
     window.addEventListener('beforeunload', () => URL.revokeObjectURL(transport.audioUrl));
+    initIsolatedTrack(res, audio);
   }
 
   if (!transport.wired) {
@@ -1595,6 +1596,42 @@ function initTransport(res) {
   setTransportState(transport.source ? 'ready' : 'loading', { announce: false });
   renderTime(0);
   transportOnTabRendered();
+}
+
+// Guitar isolation (beta): when the capture was analysed with "Isolate guitar" on, the result also
+// holds the separator's guitar estimate (isolated_audio_blob, WAV, same timeline as the capture).
+// The "Original audio" choice swaps what Original/Both play, keeping the position; switching while
+// playing pauses first. Downloads offers the WAV.
+function initIsolatedTrack(res, audio) {
+  const blob = res?.isolated_audio_blob;
+  const field = $('#transportTrackField');
+  const select = $('#transportTrack');
+  const download = $('#downloadIsolatedAudio');
+  if (!(blob instanceof Blob) || blob.size === 0 || !field || !select) return;
+  const capturedUrl = transport.audioUrl;
+  const isolatedUrl = URL.createObjectURL(blob);
+  window.addEventListener('beforeunload', () => URL.revokeObjectURL(isolatedUrl));
+  field.hidden = false;
+  select.value = 'captured';
+  select.addEventListener('change', () => {
+    if (transport.state === 'playing') transportPause({ announce: false });
+    const at = Number(transport.position) || 0;
+    const url = select.value === 'isolated' ? isolatedUrl : capturedUrl;
+    if (audio.src === url) return;
+    audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = at; } catch { /* keep 0 */ } }, { once: true });
+    audio.src = url;
+    audio.load();
+    tabAnnounce(select.value === 'isolated' ? 'Original now plays the isolated guitar.' : 'Original now plays the captured mix.');
+  });
+  if (download) {
+    download.hidden = false;
+    download.addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = isolatedUrl;
+      a.download = `${String(res.benchmark?.videoId || 'capture').replace(/[^a-z0-9-_]+/gi, '-')}-isolated-guitar.wav`;
+      a.click();
+    });
+  }
 }
 
 /** No result: keep Diagnostics honest and the buttons that need data disabled. */

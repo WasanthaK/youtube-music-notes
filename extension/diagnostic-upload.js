@@ -58,6 +58,7 @@ function diagnosticRowFromResult(result) {
       end_seconds: endSeconds,
       requested_duration_seconds: requestedDurationSeconds,
       guitar_ear: compactGuitarEarForDiagnostic(summary),
+      separation: summary.separation || null,
       backend_supabase_status: result.diagnostic?.supabase_status ?? null,
       extension_fallback_upload: true,
       run_id: result.run_id || null,

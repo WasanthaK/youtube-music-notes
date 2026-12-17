@@ -32,6 +32,7 @@ ROOT_FILES=(
   clean-playback.js
   service_worker.js
   service-worker-diagnostic.js
+  NOTICE-separator.md
 )
 # Files copied to <output-dir>/dist.
 DIST_FILES=(

@@ -21,6 +21,7 @@ const previewEl = document.querySelector('#preview');
 const instrumentEl = document.querySelector('#instrument');
 const lengthInputs = [...document.querySelectorAll('input[name="captureSeconds"]')];
 const shareDiagnosticsEl = document.querySelector('#shareDiagnostics');
+const isolateGuitarEl = document.querySelector('#isolateGuitar');
 const sharingSummaryEl = document.querySelector('#sharingSummary');
 
 // The fixed benchmark (Advanced) keeps the exact v0.5.x request so new runs compare with existing data.
@@ -59,6 +60,7 @@ function setInputsDisabled(disabled) {
   instrumentEl.disabled = disabled;
   for (const input of lengthInputs) input.disabled = disabled;
   shareDiagnosticsEl.disabled = disabled;
+  isolateGuitarEl.disabled = disabled;
 }
 
 // UX-07 (4.1.3): both regions are live. Writing the same text again would replace the text node and be
@@ -253,6 +255,7 @@ captureBtn.addEventListener('click', () => {
     mode: CAPTURE_MODE,
     startSeconds: 'current',
     lengthSeconds: selectedLength(),
+    isolateGuitar: isolateGuitarEl.checked,
   }, 'Preparing the capture…');
 });
 
@@ -263,7 +266,8 @@ benchmarkBtn.addEventListener('click', () => {
     mode: CAPTURE_MODE,
     startSeconds: BENCHMARK_START_SECONDS,
     endSeconds: BENCHMARK_END_SECONDS,
-    benchmarkMode: 'fixed-90s-v1'
+    benchmarkMode: 'fixed-90s-v1',
+    isolateGuitar: isolateGuitarEl.checked,
   }, 'Rewinding to 0:00 for the benchmark…');
 });
 
@@ -305,17 +309,21 @@ for (const input of lengthInputs) {
     render();
   });
 }
+isolateGuitarEl.addEventListener('change', () => {
+  chrome.storage.local.set({ isolateGuitar: isolateGuitarEl.checked });
+});
 shareDiagnosticsEl.addEventListener('change', () => {
   chrome.storage.local.set({ shareDiagnostics: shareDiagnosticsEl.checked });
   renderSharing();
 });
 
 async function init() {
-  const stored = await chrome.storage.local.get(['instrument', 'captureSeconds', 'shareDiagnostics']).catch(() => ({}));
+  const stored = await chrome.storage.local.get(['instrument', 'captureSeconds', 'shareDiagnostics', 'isolateGuitar']).catch(() => ({}));
   if (stored?.instrument === 'guitar' || stored?.instrument === 'flute') instrumentEl.value = stored.instrument;
   const seconds = CAPTURE_LENGTHS.includes(Number(stored?.captureSeconds)) ? Number(stored.captureSeconds) : DEFAULT_CAPTURE_SECONDS;
   for (const input of lengthInputs) input.checked = Number(input.value) === seconds;
   shareDiagnosticsEl.checked = stored?.shareDiagnostics === true;
+  isolateGuitarEl.checked = stored?.isolateGuitar === true;
   renderSharing();
   await Promise.all([refreshState(), refreshPosition()]);
 }

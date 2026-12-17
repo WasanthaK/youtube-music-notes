@@ -11,3 +11,6 @@ dist/
 research/guitar_ear/data/
 research/guitar_ear/checkpoints/
 research/guitar_ear/runs/
+
+# Guitar isolation model cache (fetched at build, see extension/scripts/fetch-separator-model.mjs)
+extension/.cache/

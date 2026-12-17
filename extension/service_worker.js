@@ -409,6 +409,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         streamId,
         instrument: message.instrument,
         mode: message.mode,
+        isolateGuitar: message.isolateGuitar === true,
         title: tab.title || prepared?.title || 'Captured audio',
         benchmarkMode,
         videoId,
@@ -463,6 +464,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         streamId,
         instrument: message.instrument,
         mode: message.mode,
+        isolateGuitar: message.isolateGuitar === true,
         title: tab.title || 'Captured audio'
       });
       sendResponse({ ok: true });

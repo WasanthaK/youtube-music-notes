@@ -14,6 +14,17 @@ function compactGuitarEarForDiagnostic(summary) {
   };
 }
 
+// extra.audio_uploaded / extra.audio_objects from the offscreen Share audio step (result.audio_upload).
+function audioFieldsForRow(audioUpload) {
+  const kinds = ['original', 'isolated'].filter(k => audioUpload?.[k]);
+  return {
+    audio_uploaded: kinds.some(k => audioUpload[k].ok === true),
+    audio_objects: kinds.length
+      ? Object.fromEntries(kinds.map(k => [k, { path: audioUpload[k].path ?? null, ok: audioUpload[k].ok === true, bytes: audioUpload[k].bytes ?? null }]))
+      : null,
+  };
+}
+
 function diagnosticRowFromResult(result) {
   const benchmark = result.benchmark || {};
   const summary = result.summary || {};
@@ -62,7 +73,7 @@ function diagnosticRowFromResult(result) {
       backend_supabase_status: result.diagnostic?.supabase_status ?? null,
       extension_fallback_upload: true,
       run_id: result.run_id || null,
-      audio_uploaded: false
+      ...audioFieldsForRow(result.audio_upload)
     }
   };
 }

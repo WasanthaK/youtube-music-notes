@@ -1,5 +1,11 @@
 // runtime-refresh-v057
 import { uploadDiagnosticFromResult } from './service-worker-diagnostic.js';
+
+// Share audio (off by default) only counts while Share diagnostics is on too.
+async function shareAudioEnabled() {
+  const stored = await chrome.storage.local.get(['shareDiagnostics', 'shareAudio']).catch(() => ({}));
+  return stored?.shareDiagnostics === true && stored?.shareAudio === true;
+}
 import { analysisProgress, canResetState, planCurrentCapture, settleCurrentCapture } from './popup-progress.js';
 
 const OFFSCREEN_URL = 'offscreen.html';
@@ -410,6 +416,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         instrument: message.instrument,
         mode: message.mode,
         isolateGuitar: message.isolateGuitar === true,
+        shareAudio: await shareAudioEnabled(),
         title: tab.title || prepared?.title || 'Captured audio',
         benchmarkMode,
         videoId,
@@ -465,6 +472,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         instrument: message.instrument,
         mode: message.mode,
         isolateGuitar: message.isolateGuitar === true,
+        shareAudio: await shareAudioEnabled(),
         title: tab.title || 'Captured audio'
       });
       sendResponse({ ok: true });

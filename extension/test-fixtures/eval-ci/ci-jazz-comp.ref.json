@@ -1,0 +1,209 @@
+{
+  "clip_id": "ci-jazz-comp",
+  "source": "guitarset",
+  "ratio_db": null,
+  "sample_rate": 44100,
+  "duration": 10.0,
+  "notes": [
+    {
+      "start": 0.014541,
+      "end": 1.744427,
+      "midi": 51,
+      "string": 5,
+      "fret": 6
+    },
+    {
+      "start": 0.047919,
+      "end": 1.679121,
+      "midi": 61,
+      "string": 3,
+      "fret": 6
+    },
+    {
+      "start": 0.082409,
+      "end": 1.690391,
+      "midi": 66,
+      "string": 2,
+      "fret": 7
+    },
+    {
+      "start": 2.028917,
+      "end": 3.799439,
+      "midi": 44,
+      "string": 6,
+      "fret": 4
+    },
+    {
+      "start": 2.034155,
+      "end": 3.804677,
+      "midi": 63,
+      "string": 2,
+      "fret": 4
+    },
+    {
+      "start": 2.034268,
+      "end": 3.775765,
+      "midi": 54,
+      "string": 4,
+      "fret": 4
+    },
+    {
+      "start": 2.034994,
+      "end": 3.724246,
+      "midi": 60,
+      "string": 3,
+      "fret": 5
+    },
+    {
+      "start": 4.197602,
+      "end": 5.956513,
+      "midi": 49,
+      "string": 5,
+      "fret": 4
+    },
+    {
+      "start": 4.39098,
+      "end": 5.412659,
+      "midi": 60,
+      "string": 3,
+      "fret": 5
+    },
+    {
+      "start": 4.391094,
+      "end": 5.853951,
+      "midi": 56,
+      "string": 4,
+      "fret": 6
+    },
+    {
+      "start": 4.393021,
+      "end": 5.379869,
+      "midi": 65,
+      "string": 2,
+      "fret": 6
+    },
+    {
+      "start": 5.824042,
+      "end": 5.998191,
+      "midi": 68,
+      "string": 1,
+      "fret": 4
+    },
+    {
+      "start": 5.824654,
+      "end": 5.992999,
+      "midi": 65,
+      "string": 2,
+      "fret": 6
+    },
+    {
+      "start": 5.82538,
+      "end": 5.987919,
+      "midi": 60,
+      "string": 3,
+      "fret": 5
+    },
+    {
+      "start": 6.335289,
+      "end": 7.954881,
+      "midi": 61,
+      "string": 2,
+      "fret": 2
+    },
+    {
+      "start": 6.343157,
+      "end": 7.927919,
+      "midi": 58,
+      "string": 3,
+      "fret": 3
+    },
+    {
+      "start": 6.345334,
+      "end": 7.953316,
+      "midi": 53,
+      "string": 4,
+      "fret": 3
+    },
+    {
+      "start": 6.348237,
+      "end": 8.025878,
+      "midi": 42,
+      "string": 6,
+      "fret": 2
+    },
+    {
+      "start": 8.088826,
+      "end": 8.408101,
+      "midi": 42,
+      "string": 6,
+      "fret": 2
+    },
+    {
+      "start": 8.237375,
+      "end": 8.388305,
+      "midi": 58,
+      "string": 3,
+      "fret": 3
+    },
+    {
+      "start": 8.237987,
+      "end": 8.342477,
+      "midi": 61,
+      "string": 2,
+      "fret": 2
+    },
+    {
+      "start": 8.238214,
+      "end": 8.354314,
+      "midi": 53,
+      "string": 4,
+      "fret": 3
+    },
+    {
+      "start": 8.363679,
+      "end": 8.561049,
+      "midi": 50,
+      "string": 4,
+      "fret": 0
+    },
+    {
+      "start": 8.761683,
+      "end": 10.0,
+      "midi": 48,
+      "string": 6,
+      "fret": 8
+    },
+    {
+      "start": 8.801003,
+      "end": 10.0,
+      "midi": 58,
+      "string": 4,
+      "fret": 8
+    },
+    {
+      "start": 8.862477,
+      "end": 10.0,
+      "midi": 63,
+      "string": 3,
+      "fret": 8
+    },
+    {
+      "start": 8.896854,
+      "end": 10.0,
+      "midi": 66,
+      "string": 2,
+      "fret": 7
+    }
+  ],
+  "spec": "eval-v1",
+  "gs_track": "04_Jazz2-110-Bb_comp",
+  "truncated": false,
+  "stats": {
+    "notes": 27,
+    "tab_invalid": 0,
+    "overlap_truncated": 0,
+    "duplicates_dropped": 0,
+    "unison_pairs": 0
+  },
+  "excerpt_start_s": 0.0
+}

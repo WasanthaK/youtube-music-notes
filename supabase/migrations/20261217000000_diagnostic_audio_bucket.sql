@@ -22,3 +22,13 @@ create policy "diagnostic audio: extension may add files"
     and storage.filename(name) in ('original.webm', 'original.ogg', 'original.m4a', 'isolated-guitar.wav')
   );
 -- No select, update or delete policy for anon or authenticated on this bucket: those stay refused.
+
+-- Who may get download links from diagnostic-audio-link: SHA-256 hashes of read tokens, never the tokens.
+-- RLS on with no policies: only the service role (the function) can read it.
+create table if not exists public.diag_read_tokens (
+  token_sha256 text primary key check (token_sha256 ~ '^[0-9a-f]{64}$'),
+  label text,
+  created_at timestamptz not null default now()
+);
+alter table public.diag_read_tokens enable row level security;
+revoke all on public.diag_read_tokens from anon, authenticated;

@@ -79,6 +79,7 @@ To make a release, run the **Release Chrome extension** workflow. It is a dry ru
 - `backend/`: the original Python/FastAPI prototype. The extension no longer uses it.
 - `research/guitar_ear/`: early model experiments. Training and evaluation now live in [WasanthaK/guitar-ear-training](https://github.com/WasanthaK/guitar-ear-training).
 - `web/`: a small site deployed to GitHub Pages.
+- `supabase/`: the Supabase functions behind **Analyse with AI** and the web page, and the database migrations.
 - `docs/`: architecture notes and benchmarks.
 - `RELEASE_NOTES_*.md`: release notes for each version.
 

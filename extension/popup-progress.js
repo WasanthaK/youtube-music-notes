@@ -17,6 +17,7 @@ const PREFIX_STAGES = [
   ['Learning tempo', 0.08, 'finding the beat'],
   ['Guitar Ear', 0.15, 'listening for guitar'],
   ['Transcribing locally with Basic Pitch', 0.30, 'detecting notes'],
+  ['Sending the audio for diagnostics', 0.97, 'sending audio'],
 ];
 
 /**

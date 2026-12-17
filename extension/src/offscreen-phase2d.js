@@ -2,7 +2,10 @@ import { BasicPitch } from '@spotify/basic-pitch';
 import { analyzeGuitarEar } from './guitarEarBrowser.js';
 import { separateGuitarBuffer } from './guitarSeparatorBrowser.js';
 import { transcribeAudio } from './pipeline.js';
+import { uploadDiagnosticAudio } from './diagnosticAudioUpload.js';
 
+const SUPABASE_URL = 'https://kgoowanohmtprbwdokjd.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_4dlNhnTkkyQRx8CJTqWXfQ_tfx8bz-o';
 const BASIC_PITCH_MODEL_URL = () => chrome.runtime.getURL('dist/models/basic-pitch/model.json');
 const DB_NAME = 'youtube-music-notes-extension';
 const STORE_NAME = 'analysis';
@@ -186,6 +189,22 @@ async function endRecording() {
   const result = await analyseBlob(blob);
   // One id per analysis; the service worker is the only primary uploader.
   result.run_id = crypto.randomUUID();
+  const isolatedWav = lastIsolatedWav;
+
+  // Share audio (opt-in): the clip and the isolated guitar go to the private diagnostic-audio
+  // bucket under this run's id, before the diagnostics row is sent, so the row can say where they are.
+  // Only for YouTube captures, the same runs that send a diagnostics row.
+  if (captureMeta?.shareAudio === true && captureMeta?.videoId) {
+    await reportProgress('Sending the audio for diagnostics…');
+    result.audio_upload = await uploadDiagnosticAudio({
+      runId: result.run_id,
+      shareAudio: true,
+      original: blob,
+      isolated: isolatedWav,
+      url: SUPABASE_URL,
+      key: SUPABASE_PUBLISHABLE_KEY,
+    });
+  }
 
   const localResult = {
     ...result,
@@ -193,7 +212,7 @@ async function endRecording() {
     captured_audio_mime_type: blob.type || 'audio/webm',
     captured_audio_size_bytes: blob.size,
     captured_audio_local_only: true,
-    ...(lastIsolatedWav ? { isolated_audio_blob: lastIsolatedWav, isolated_audio_size_bytes: lastIsolatedWav.size } : {})
+    ...(isolatedWav ? { isolated_audio_blob: isolatedWav, isolated_audio_size_bytes: isolatedWav.size } : {})
   };
   lastIsolatedWav = null;
   await saveAnalysisResult(localResult);

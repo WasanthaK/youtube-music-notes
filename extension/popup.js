@@ -21,6 +21,7 @@ const previewEl = document.querySelector('#preview');
 const instrumentEl = document.querySelector('#instrument');
 const lengthInputs = [...document.querySelectorAll('input[name="captureSeconds"]')];
 const shareDiagnosticsEl = document.querySelector('#shareDiagnostics');
+const shareAudioEl = document.querySelector('#shareAudio');
 const isolateGuitarEl = document.querySelector('#isolateGuitar');
 const sharingSummaryEl = document.querySelector('#sharingSummary');
 
@@ -60,6 +61,7 @@ function setInputsDisabled(disabled) {
   instrumentEl.disabled = disabled;
   for (const input of lengthInputs) input.disabled = disabled;
   shareDiagnosticsEl.disabled = disabled;
+  shareAudioEl.disabled = disabled || !shareDiagnosticsEl.checked;
   isolateGuitarEl.disabled = disabled;
 }
 
@@ -297,7 +299,10 @@ chrome.runtime.onMessage.addListener(message => {
 });
 
 function renderSharing() {
-  sharingSummaryEl.textContent = `· sharing ${shareDiagnosticsEl.checked ? 'on' : 'off'}`;
+  const on = shareDiagnosticsEl.checked;
+  sharingSummaryEl.textContent = `· sharing ${on ? (shareAudioEl.checked ? 'on, with audio' : 'on') : 'off'}`;
+  // Share audio only counts while Share diagnostics is on (service_worker.js shareAudioEnabled).
+  if (!shareDiagnosticsEl.disabled) shareAudioEl.disabled = !on;
 }
 
 instrumentEl.addEventListener('change', () => {
@@ -316,13 +321,18 @@ shareDiagnosticsEl.addEventListener('change', () => {
   chrome.storage.local.set({ shareDiagnostics: shareDiagnosticsEl.checked });
   renderSharing();
 });
+shareAudioEl.addEventListener('change', () => {
+  chrome.storage.local.set({ shareAudio: shareAudioEl.checked });
+  renderSharing();
+});
 
 async function init() {
-  const stored = await chrome.storage.local.get(['instrument', 'captureSeconds', 'shareDiagnostics', 'isolateGuitar']).catch(() => ({}));
+  const stored = await chrome.storage.local.get(['instrument', 'captureSeconds', 'shareDiagnostics', 'shareAudio', 'isolateGuitar']).catch(() => ({}));
   if (stored?.instrument === 'guitar' || stored?.instrument === 'flute') instrumentEl.value = stored.instrument;
   const seconds = CAPTURE_LENGTHS.includes(Number(stored?.captureSeconds)) ? Number(stored.captureSeconds) : DEFAULT_CAPTURE_SECONDS;
   for (const input of lengthInputs) input.checked = Number(input.value) === seconds;
   shareDiagnosticsEl.checked = stored?.shareDiagnostics === true;
+  shareAudioEl.checked = stored?.shareAudio === true;
   isolateGuitarEl.checked = stored?.isolateGuitar === true;
   renderSharing();
   await Promise.all([refreshState(), refreshPosition()]);

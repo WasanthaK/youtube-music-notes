@@ -7,6 +7,7 @@ The extension and the web page use one Supabase project. This folder keeps its s
 | Function | Called by | What it does |
 |---|---|---|
 | `transcription-critic` | the extension's **Analyse with AI** button (`extension/critic.js`) | Sends the detected notes (no audio) to OpenAI and returns a structured critique. Checks the publishable key, the source, the duration (5 to 120 s) and the note count (1 to 400). |
+| `diagnostic-audio-link` | you, from a terminal | Returns 10-minute download links for one run's audio in the `diagnostic-audio` bucket. Needs the header `x-diag-token` to match the `DIAG_READ_TOKEN` secret; the extension never calls it. |
 | `music-teacher` | `web/src/main.js` | Answers a signed-in user's question about a MusicDocument with OpenAI or Gemini, with daily and monthly limits per plan. Uses the `profiles` and `ai_usage_events` tables. |
 
 Both were copied from the live project on 16 Dec 2026 (transcription-critic version 4, music-teacher version 5).
@@ -31,3 +32,14 @@ It was tested on Postgres 16 against a copy of the table with an old "allow all"
 1. Run `supabase db dump --schema public > supabase/schema.sql` and commit it.
 2. Check that the table has the `source`, `user_id` and `extra` columns, and that no two rows share an `extra.run_id`.
 3. Apply with `supabase db push`, then run one capture with **Share diagnostics** on and check that exactly one row arrives.
+
+`migrations/20261217000000_diagnostic_audio_bucket.sql` (Share audio) adds the private Storage bucket `diagnostic-audio`:
+
+- when **Share audio too** is on (it needs **Share diagnostics**), the extension adds `<run_id>/original.webm` (the recorded clip) and, if Isolate guitar ran, `<run_id>/isolated-guitar.wav`;
+- the row in `transcription_diagnostics` with the same `extra.run_id` holds the notes and TAB (`extra.note_trace`) and says which files arrived (`extra.audio_objects`);
+- anonymous clients can only add files with those names under a UUID folder, up to 25 MB, audio types only; they can't list, read, replace or delete;
+- reading is through the dashboard or `diagnostic-audio-link`.
+
+It was tested on Postgres 16 with stand-ins for Supabase's storage tables: both file names are accepted; another name, no run folder, a nested folder, a non-UUID folder and another bucket are refused; anonymous select, update and delete change nothing; running it twice is safe.
+
+**Not yet applied.** To turn it on: apply the migration, deploy `supabase functions deploy diagnostic-audio-link --no-verify-jwt`, and set a random `DIAG_READ_TOKEN` (32 characters or more) in the function's secrets.

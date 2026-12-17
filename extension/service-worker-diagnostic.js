@@ -32,6 +32,17 @@ function compactGuitarEar(summary) {
   };
 }
 
+// extra.audio_uploaded / extra.audio_objects from the offscreen Share audio step (result.audio_upload).
+function audioFieldsForRow(audioUpload) {
+  const kinds = ['original', 'isolated'].filter(k => audioUpload?.[k]);
+  return {
+    audio_uploaded: kinds.some(k => audioUpload[k].ok === true),
+    audio_objects: kinds.length
+      ? Object.fromEntries(kinds.map(k => [k, { path: audioUpload[k].path ?? null, ok: audioUpload[k].ok === true, bytes: audioUpload[k].bytes ?? null }]))
+      : null,
+  };
+}
+
 function diagnosticRowFromResult(result) {
   const s = result.summary || {};
   return {
@@ -66,7 +77,7 @@ function diagnosticRowFromResult(result) {
       end_seconds: result.benchmark.endSeconds,
       requested_duration_seconds: result.benchmark.requestedDurationSeconds,
       local_browser_analysis: true,
-      audio_uploaded: false,
+      ...audioFieldsForRow(result.audio_upload),
       local_audio_retained: true,
       service_worker_primary_upload: true,
       run_id: result.run_id || null,

@@ -50,6 +50,11 @@
           Share diagnostics
         </label>
         <p class="hint">Sends the video ID, detected notes and metrics to help improve accuracy. Off by default.</p>
+        <label class="check" for="shareAudio">
+          <input type="checkbox" id="shareAudio" />
+          Share audio too
+        </label>
+        <p class="hint">Also sends the recorded clip and, with Isolate guitar on, the isolated guitar, so the notes can be checked against what was played. Needs Share diagnostics. Off by default.</p>
         <button id="benchmark" class="secondary" type="button">Run benchmark (0:00–1:30)</button>
         <p class="hint">Rewinds the video to 0:00 and records 90 s.</p>
       </div>

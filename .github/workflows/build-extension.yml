@@ -69,6 +69,10 @@ jobs:
         working-directory: extension
         run: node scripts/test-a11y-tokens.mjs
 
+      - name: Test Share audio upload
+        working-directory: extension
+        run: node scripts/test-diagnostic-audio-upload.mjs
+
       - name: Test phrase solver
         working-directory: extension
         run: node scripts/test-phrase-solver.mjs

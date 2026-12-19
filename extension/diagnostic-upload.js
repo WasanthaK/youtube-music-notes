@@ -70,6 +70,7 @@ function diagnosticRowFromResult(result) {
       requested_duration_seconds: requestedDurationSeconds,
       guitar_ear: compactGuitarEarForDiagnostic(summary),
       separation: summary.separation || null,
+      chords: (result.chords || []).filter(c => c && c.label !== 'N').map(c => ({ start: c.start, end: c.end, label: c.label, fit: c.fit ?? null })), // CHORD-01
       backend_supabase_status: result.diagnostic?.supabase_status ?? null,
       extension_fallback_upload: true,
       run_id: result.run_id || null,

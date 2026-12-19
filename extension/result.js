@@ -320,7 +320,48 @@ function scheduleTabRelayout() {
  * (--accent, weight 700, 1 px box). t is capture time in seconds; null clears.
  * The transport (transportFrame) calls it every animation frame while playing.
  */
+// CHORD-01: chord timeline above the TAB. Each chip seeks the transport; the chip under the
+// playhead is marked active from tabHighlightAt.
+let chordChips = [];
+let chordActive = null;
+function renderChords(res) {
+  const card = document.querySelector('#chordCard');
+  const list = document.querySelector('#chordList');
+  if (!card || !list) return;
+  const chords = Array.isArray(res?.chords) ? res.chords.filter(c => c && c.label && c.label !== 'N') : [];
+  list.replaceChildren();
+  chordChips = [];
+  card.hidden = chords.length === 0;
+  for (const c of chords) {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chordChip';
+    const name = document.createElement('span');
+    name.className = 'chordName';
+    name.textContent = c.label;
+    const time = document.createElement('span');
+    time.className = 'chordTime';
+    time.textContent = TabLayout.formatClock(Number(c.start) || 0);
+    button.append(name, time);
+    button.setAttribute('aria-label', `${c.label} at ${TabLayout.formatClock(Number(c.start) || 0)}`);
+    button.addEventListener('click', () => transportSeek(Number(c.start) || 0));
+    li.append(button);
+    list.append(li);
+    chordChips.push({ start: Number(c.start), end: Number(c.end), node: button });
+  }
+}
+function chordHighlightAt(seconds) {
+  const hit = Number.isFinite(seconds) ? chordChips.find(c => c.start <= seconds && seconds < c.end) : null;
+  const node = hit?.node || null;
+  if (node === chordActive) return;
+  chordActive?.classList.remove('active');
+  node?.classList.add('active');
+  chordActive = node;
+}
+
 function tabHighlightAt(seconds) {
+  chordHighlightAt(seconds);
   tabLastHighlightT = Number.isFinite(seconds) ? seconds : null;
   const next = new Set();
   if (tabLastHighlightT !== null) {
@@ -1682,6 +1723,7 @@ function transportUnavailable(message) {
   }
 
   renderResultHeader(TabLayout.buildHeader(result)); // §1 header + notice
+  renderChords(result); // CHORD-01
   renderTab(); // §2
   window.addEventListener('resize', scheduleTabRelayout); // §2.10
   renderTable(result.notes || [], result.instrument);

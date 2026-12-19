@@ -12,6 +12,7 @@ import { addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from '
 import { analyzeTempoSamples } from './tempoAnalysis.js';
 import { buildGuitarTranscription } from './guitarEngine.js';
 import { buildGuitarTranscriptionPhase2d } from './guitarEnginePhase2d.js';
+import { recognizeChords } from './chordRecognizer.js';
 
 const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const midiName = midi => `${NOTE_NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;
@@ -136,6 +137,17 @@ export async function transcribeAudio(input, deps, options) {
     summary = { ...result.summary, durationSeconds: duration };
     if (onStage) onStage('basic_pitch', result.raw);
   }
+  // CHORD-01: chord names per beat from the same Basic Pitch activations (guitar only).
+  let chords = null;
+  if (instrument === 'guitar') {
+    try {
+      const recognized = recognizeChords(frames, { durationSeconds: duration, beatTimes: tempo?.beatTimes || [] });
+      chords = recognized.chords;
+      summary = { ...summary, chords: { version: recognized.version, segments: chords.length, labelled: chords.filter(c => c.label !== 'N').length } };
+    } catch (error) {
+      summary = { ...summary, chords: { error: String(error?.message || error) } };
+    }
+  }
   if (onStage) onStage('final', notes);
   if (input.separation) summary = { ...summary, separation: input.separation };
 
@@ -155,6 +167,7 @@ export async function transcribeAudio(input, deps, options) {
     mode: captureMeta.mode || 'transcribe',
     duration_seconds: duration,
     notes,
+    chords,
     warnings,
     midi_base64: null,
     engine,

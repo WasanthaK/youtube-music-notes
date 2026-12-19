@@ -250,3 +250,13 @@ kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* CHORD-01 chord timeline */
+.chordLegend { margin: 0 0 var(--sp-3); color: var(--text-muted); font: var(--fs-caption); }
+.chordList { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.chordChip { display: inline-flex; flex-direction: column; align-items: flex-start; min-width: 64px; padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; font: var(--fs-body); }
+.chordChip .chordName { font: var(--fs-h2); }
+.chordChip .chordTime { font: var(--fs-caption); color: var(--text-muted); }
+.chordChip.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.chordChip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

@@ -73,6 +73,10 @@ jobs:
         working-directory: extension
         run: node scripts/test-diagnostic-audio-upload.mjs
 
+      - name: Test the Supabase audio check
+        working-directory: extension
+        run: node scripts/test-diagnostic-audio-check.mjs
+
       - name: Test phrase solver
         working-directory: extension
         run: node scripts/test-phrase-solver.mjs

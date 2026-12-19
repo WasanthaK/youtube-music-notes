@@ -66,14 +66,45 @@ const tempo = { pulseBpm: 150 };
   assert.equal(result.stats.sameNoteRetriggersMerged, 1);
 }
 
-// A genuine new Guitar Ear attack is allowed to re-articulate the same pitch.
+// A genuine new Guitar Ear attack, found by all three Basic Pitch passes, is allowed to
+// re-articulate the same pitch.
 {
   const input = [
     { anchor: 0.20, guitarEarSupport: 'presence', notes: [note(64, 0.80, { start: 0.20, end: 0.45 })] },
-    { anchor: 0.34, guitarEarSupport: 'attack', notes: [note(64, 0.78, { start: 0.34, end: 0.56, support: 'attack' })] },
+    { anchor: 0.34, guitarEarSupport: 'attack', notes: [note(64, 0.78, { start: 0.34, end: 0.56, support: 'attack', consensus: 1 })] },
   ];
   const result = decodeGuitarPerformance(input, tempo);
   assert.equal(result.clusters.length, 2);
+  assert.equal(result.stats.sustainedRetriggersMerged, 0);
+}
+
+// ACC-01: an attack that only some passes found, while the same pitch is still sounding, is the
+// sounding note, not a new pluck (the largest group of extra notes on the CI clips).
+{
+  const input = [
+    { anchor: 0.20, guitarEarSupport: 'presence', notes: [note(64, 0.80, { start: 0.20, end: 0.45 })] },
+    { anchor: 0.34, guitarEarSupport: 'attack', notes: [note(64, 0.78, { start: 0.34, end: 0.56, support: 'attack', consensus: 0.67 })] },
+  ];
+  const result = decodeGuitarPerformance(input, tempo);
+  assert.equal(result.clusters.length, 1);
+  assert.equal(result.stats.sustainedRetriggersMerged, 1);
+  assert.ok(result.clusters[0].notes[0].end >= 0.56, 'the sounding note takes the later end');
+  const off = decodeGuitarPerformance(input, tempo, { mergeSustainedRetriggers: false });
+  assert.equal(off.clusters.length, 2, 'the merge can be switched off');
+}
+
+// ACC-01: it also covers repeats later than the old 0.22 s same-note window, as long as the
+// first note is still sounding.
+{
+  const input = [
+    { anchor: 0.20, guitarEarSupport: 'attack', notes: [note(64, 0.80, { start: 0.20, end: 1.20, support: 'attack', consensus: 1 })] },
+    { anchor: 0.45, guitarEarSupport: 'presence', notes: [note(64, 0.70, { start: 0.45, end: 1.40 })] },
+  ];
+  const result = decodeGuitarPerformance(input, tempo);
+  assert.equal(result.clusters.length, 1);
+  assert.equal(result.stats.sameNoteRetriggersMerged, 0);
+  assert.equal(result.stats.sustainedRetriggersMerged, 1);
+  assert.equal(decodeGuitarPerformance(input, tempo, { mergeSustainedRetriggers: false }).clusters.length, 2);
 }
 
 // Rapid octave switching of the same pitch class without an attack should be

@@ -7,6 +7,10 @@
 const SAME_NOTE_REARTICULATION_SECONDS = 0.22;
 const SAME_CHORD_REARTICULATION_SECONDS = 0.23;
 const MAX_CHORD_NOTES = 5;
+// ACC-01: a note that starts while the same pitch is still sounding (or within this many seconds
+// of its end) is folded into the sounding note unless it has a clear new attack: the Guitar Ear
+// heard an attack for its group and all three Basic Pitch passes found it.
+const SUSTAIN_RETRIGGER_TOLERANCE_SECONDS = 0.05;
 const MAX_CHORD_PITCH_CLASSES = 4;
 
 // EXP-01: keep each decoded note's detected onset. When true, every output note
@@ -171,6 +175,36 @@ function jaccardPitchClass(a, b) {
   return intersection / Math.max(1, new Set([...left, ...right]).size);
 }
 
+// ACC-01: fold weak re-triggers of a still-sounding pitch into that note (any group, any role).
+export function mergeSustainedRetriggers(clusters, tolerance = SUSTAIN_RETRIGGER_TOLERANCE_SECONDS) {
+  const sounding = new Map(); // midi -> latest kept note with that pitch
+  const kept = [];
+  let merged = 0;
+  for (const cluster of clusters) {
+    const strongAttack = cluster.guitarEarSupport === 'attack';
+    const notes = [];
+    for (const note of cluster.notes || []) {
+      const midi = Number(note.midi);
+      const start = Number(note.start);
+      const open = sounding.get(midi);
+      const weak = !strongAttack || Number(note.consensus || 0) < 1;
+      if (open && Number(open.start) < start && start < Number(open.end) + tolerance && weak) {
+        open.end = Math.max(Number(open.end), Number(note.end || start));
+        open.duration = Math.max(0.08, open.end - Number(open.start));
+        merged += 1;
+        continue;
+      }
+      notes.push(note);
+    }
+    for (const note of notes) {
+      const open = sounding.get(Number(note.midi));
+      if (!open || Number(note.end) >= Number(open.end) || Number(note.start) > Number(open.start)) sounding.set(Number(note.midi), note);
+    }
+    if (notes.length) kept.push({ ...cluster, notes });
+  }
+  return { clusters: kept, merged };
+}
+
 function cloneCluster(cluster, notes, role) {
   return {
     ...cluster,
@@ -312,6 +346,12 @@ export function decodeGuitarPerformance(clusters, tempo = null, options = {}) {
   }
 
   applyArticulation(decoded, pulseSeconds, preserveOnsets);
+  let sustainedRetriggersMerged = 0;
+  if (options?.mergeSustainedRetriggers !== false) {
+    const sustained = mergeSustainedRetriggers(decoded);
+    sustainedRetriggersMerged = sustained.merged;
+    decoded.splice(0, decoded.length, ...sustained.clusters);
+  }
 
   const postNotes = decoded.reduce((sum, cluster) => sum + (cluster.notes?.length || 0), 0);
   const roleCounts = decoded.reduce((acc, cluster) => {
@@ -333,6 +373,7 @@ export function decodeGuitarPerformance(clusters, tempo = null, options = {}) {
       sameNoteRetriggersMerged,
       octaveSwitchesSuppressed,
       chordRetriggersMerged,
+      sustainedRetriggersMerged,
       roleCounts,
       pulseSeconds,
     },

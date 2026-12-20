@@ -77,6 +77,10 @@ jobs:
         working-directory: extension
         run: node scripts/test-diagnostic-audio-check.mjs
 
+      - name: Test chord names
+        working-directory: extension
+        run: node scripts/test-chord-recognizer.mjs
+
       - name: Test phrase solver
         working-directory: extension
         run: node scripts/test-phrase-solver.mjs
@@ -111,6 +115,10 @@ jobs:
         run: |
           python -m pip install --quiet numpy mir_eval==0.8.2
           bash extension/scripts/eval-ci.sh
+
+      - name: Chord names on the CI clips (CHORD-01 sanity check)
+        working-directory: extension
+        run: node scripts/eval-chords-ci.mjs --min-root 0.4
 
       - name: Validate v0.5.7 package inputs
         working-directory: extension

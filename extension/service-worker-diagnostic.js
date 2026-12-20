@@ -86,6 +86,7 @@ function diagnosticRowFromResult(result) {
       rhythm: s.rhythm || null,
       musical_decoder: s.musicalDecoder || null,
       separation: s.separation || null, // guitar isolation (beta): null = switch off
+      chords: (result.chords || []).filter(c => c && c.label !== 'N').map(c => ({ start: c.start, end: c.end, label: c.label, fit: c.fit ?? null })), // CHORD-01
       note_trace: (result.notes || []).map(note => ({
         start: Number(note.start || 0),
         end: Number(note.end || note.start || 0),
